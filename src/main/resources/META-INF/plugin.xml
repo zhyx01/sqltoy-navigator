@@ -34,6 +34,7 @@
             <li>对常量定义的 <code>sqlId</code> 添加跳转支持。</li>
             <li>对多数据源的 <code>sqlId</code> 添加跳转支持（目前支持 oracle/vastbase/gaussdb/postgresql）。</li>
             <li>对未被使用或者 Java 代码引用不存在的 XML <code>sqlId</code> 进行置灰提示。</li>
+            <li>SqlToy DAO 方法首参或 <code>@include</code> 引用了不存在的 <code>sqlId</code> 时标为错误（红色波浪线 + 右侧错误条纹），可在 Inspections 中关闭或调整级别。</li>
         </ul>
 
         <p>
@@ -69,6 +70,22 @@
         <annotator
                 language="XML"
                 implementationClass="com.ax.sqltoy.SqlToyXmlSqlAnnotator"/>
+        <localInspection
+                language="JAVA"
+                shortName="SqlToyUnresolvedSqlId"
+                displayName="Unresolved SqlToy sqlId in Java code"
+                groupDisplayName="SqlToy Navigator"
+                enabledByDefault="true"
+                level="ERROR"
+                implementationClass="com.ax.sqltoy.SqlToyUnresolvedSqlIdInspection"/>
+        <localInspection
+                language="XML"
+                shortName="SqlToyUnresolvedInclude"
+                displayName="Unresolved SqlToy sqlId in @include"
+                groupDisplayName="SqlToy Navigator"
+                enabledByDefault="true"
+                level="ERROR"
+                implementationClass="com.ax.sqltoy.SqlToyUnresolvedIncludeInspection"/>
         <editorFactoryListener
                 implementation="com.ax.sqltoy.SqlToySqlWordOccurrenceHighlighter"/>
         <codeInsight.lineMarkerProvider

@@ -18,7 +18,10 @@ import java.util.List;
 import javax.swing.JLabel;
 
 /**
- * 为能解析到 XML 定义的 Java sqlId 字符串添加可视下划线。
+ * 为 Java sqlId 字符串添加可视下划线，并对解析不到 XML 定义的候选值置灰。
+ * <p>
+ * 高置信位置（SqlToy DAO 方法首参）的未定义 sqlId 不在这里处理，
+ * 改由 {@link SqlToyUnresolvedSqlIdInspection} 标红报错。
  *
  * @author ax
  * @date 2026-05-30
@@ -52,6 +55,12 @@ public final class SqlToySqlIdAnnotator implements Annotator {
 
         List<SqlToySqlIdXmlResolver.SqlIdTarget> targets = SqlToySqlIdXmlResolver.findDialectTargets(element.getProject(), sqlId);
         if (targets.isEmpty()) {
+            // 高置信位置（SqlToy DAO 方法首参）的未定义 sqlId 由 SqlToyUnresolvedSqlIdInspection
+            // 标红报错，这里不再置灰，避免同一区间上叠两层高亮导致观感不确定。
+            if (SqlToyJavaSqlIdResolver.isFirstSqlIdArgument(literalExpression)) {
+                return;
+            }
+
             holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
                     .range(SqlToyJavaSqlIdResolver.getStringContentTextRange(literalExpression))
                     .enforcedTextAttributes(createForegroundAttributes(UNRESOLVED_SQL_ID_COLOR))

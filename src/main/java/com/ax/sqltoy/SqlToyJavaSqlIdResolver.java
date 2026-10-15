@@ -180,11 +180,15 @@ final class SqlToyJavaSqlIdResolver {
 
     /**
      * 检查参数是否位于已支持的 SQL 方法首参位置。
+     * <p>
+     * 这里是「高置信 sqlId 位置」的单一定义处：{@link SqlToyUnresolvedSqlIdInspection}
+     * 依据它决定是否报错，{@link SqlToySqlIdAnnotator} 依据它决定是否让出置灰。
+     * 调整 {@link #SQL_ID_FIRST_ARGUMENT_METHOD_NAMES} 会同时改变报错范围。
      *
      * @param expression 要检查的 Java 表达式
      * @return 是 SQL 方法第一个参数时返回 true
      */
-    private static boolean isFirstSqlIdArgument(@NotNull PsiExpression expression) {
+    static boolean isFirstSqlIdArgument(@NotNull PsiExpression expression) {
         if (!(expression.getParent() instanceof PsiExpressionList expressionList)) {
             return false;
         }
