@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.ax.sqltoy"
-version = "1.1.1"
+version = "1.1.2"
 
 dependencies {
     intellijPlatform {
@@ -20,13 +20,13 @@ intellijPlatform {
         }
 
         changeNotes = """
-            Change version 1.1.1 :
-                1. When the sqlId referenced in Java code does not exist in XML, it is now highlighted as an error (red wavy underline + red stripe on the right, listed in the Problems view).
-                2. When the sqlId referenced by @include in XML does not exist, it is highlighted as an error as well.
+            Change version 1.1.2 :
+                1. Added a copy icon button to the top-right corner of the Java sqlId SQL preview tooltip to copy raw SQL text with one click.
+                2. Fixed garbled/NBSP characters when manually selecting and copying SQL from the tooltip into DataGrip.
 
 
-                1. Java 代码中引用的 sqlId 在 XML 中不存在时，改为错误提示（红色波浪下划线 + 右侧红条纹，进入 Problems 面板）
-                2. XML 中 @include 引用的 sqlId 不存在时，同样报错
+                1. Java sqlId 悬浮 SQL 预览弹窗右上角新增复制图标按钮，支持一键复制原始 SQL 文本
+                2. 修复从悬浮提示全选复制 SQL 粘贴到 DataGrip 时出现乱码/不换行空格（NBSP）的问题
         """.trimIndent()
     }
 }

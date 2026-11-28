@@ -74,7 +74,7 @@
                 language="JAVA"
                 shortName="SqlToyUnresolvedSqlId"
                 displayName="Unresolved SqlToy sqlId in Java code"
-                groupDisplayName="SqlToy Navigator"
+                groupName="SqlToy Navigator"
                 enabledByDefault="true"
                 level="ERROR"
                 implementationClass="com.ax.sqltoy.SqlToyUnresolvedSqlIdInspection"/>
@@ -82,7 +82,7 @@
                 language="XML"
                 shortName="SqlToyUnresolvedInclude"
                 displayName="Unresolved SqlToy sqlId in @include"
-                groupDisplayName="SqlToy Navigator"
+                groupName="SqlToy Navigator"
                 enabledByDefault="true"
                 level="ERROR"
                 implementationClass="com.ax.sqltoy.SqlToyUnresolvedIncludeInspection"/>
@@ -94,5 +94,8 @@
         <codeInsight.lineMarkerProvider
                 language="XML"
                 implementationClass="com.ax.sqltoy.SqlToySqlIdLineMarkerProvider"/>
+        <codeInsight.linkHandler
+                prefix="#sqltoy-copy/"
+                handlerClass="com.ax.sqltoy.SqlToyCopySqlTooltipLinkHandler"/>
     </extensions>
 </idea-plugin>
