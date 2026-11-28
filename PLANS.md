@@ -18,6 +18,7 @@
 |------|------|------|------|------|
 | Harness 工程改造 | 阶段 3 / 6 完成（阶段 4 待确认） | 2026-10-14 | 把仓库改造成 agent-first 结构：入口地图 + 文档系统 + 机械化校验 + CI | [`docs/plans/active/2026-10-14-Harness-工程改造-harness-bootstrap.md`](docs/plans/active/2026-10-14-Harness-工程改造-harness-bootstrap.md) |
 | 未定义 sqlId 升级为错误提示 | 阶段 4 / 5 完成；上一轮代码已提交 `d9009c7`，待 `runIde` 冒烟 | 2026-10-15 | 新增两条 `localInspection`，把「引用了不存在的 sqlId」从置灰升级为错误（红色波浪线 + 右侧错误条纹） | [`docs/plans/active/2026-10-15-未定义的-SQLID-错误-unresolved-sqlid-error.md`](docs/plans/active/2026-10-15-未定义的-SQLID-错误-unresolved-sqlid-error.md) |
+| sqlId 悬浮提示复制按钮 | 阶段 4 / 5 完成；分支 `feat-v20261128-tooltip-copy-button`，待 `runIde` 冒烟 | 2026-11-28 | 在 Java `sqlId` 原生悬浮提示中增加「复制」按钮，一键复制原始 SQL 纯文本至剪贴板 | [`docs/plans/active/2026-11-28-悬浮提示复制按钮-tooltip-copy-button.md`](docs/plans/active/2026-11-28-悬浮提示复制按钮-tooltip-copy-button.md) |
 
 ## 已完成
 

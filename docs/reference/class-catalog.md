@@ -9,10 +9,10 @@
 
 | 项 | 数量 |
 |----|------|
-| 源码类总数 | 31 |
+| 源码类总数 | 32 |
 | 包的数量 | 1（`com.ax.sqltoy`） |
-| 被 `plugin.xml` 注册为扩展点的类 | 11 |
-| `plugin.xml` 中的注册条目 | 12 |
+| 被 `plugin.xml` 注册为扩展点的类 | 12 |
+| `plugin.xml` 中的注册条目 | 13 |
 
 ## A. 基础设施：图标 / 语言 / 文件类型（4）
 
@@ -23,7 +23,7 @@
 | `SqlToySqlFileType` | class | 嵌入式 SQL 语言的文件类型门面；合成扩展名 `sqltoy-sql` | — |
 | `SqlToySqlFile` | class | 注入式 SQL 片段的 PSI 文件包装器 | — |
 
-## B. sqlId 导航：Java ↔ XML（6）
+## B. sqlId 导航：Java ↔ XML（7）
 
 | 类 | 类型 | 职责 | 扩展点 |
 |----|------|------|--------|
@@ -31,8 +31,9 @@
 | `SqlToySqlIdXmlResolver` | class | 扫描项目 XML 中的 `<sql id="...">` 定义，按 sqlId 分组缓存，并提供多方言等价候选 | — |
 | `SqlToySqlIdReferenceContributor` | class | 把 Java 字符串字面量注册为可能的 sqlId 引用入口 | `psi.referenceContributor`（JAVA） |
 | `SqlToySqlIdReference` | class | Java sqlId → XML 定义的解析跳转，并提供已有 sqlId 的补全候选 | — |
-| `SqlToySqlIdAnnotator` | class | 为 Java sqlId 字符串添加可视下划线；解析不到定义的候选值置灰（高置信位置让位给 `SqlToyUnresolvedSqlIdInspection`） | `annotator`（JAVA） |
+| `SqlToySqlIdAnnotator` | class | 为 Java sqlId 字符串添加可视下划线；解析不到定义的候选值置灰（高置信位置与 `SqlToyUnresolvedSqlIdInspection` 叠加红波浪报错） | `annotator`（JAVA） |
 | `SqlToySqlIdLineMarkerProvider` | class | Java 字面量与 XML `id` 属性之间的双向 gutter 图标 | `codeInsight.lineMarkerProvider`（JAVA + XML） |
+| `SqlToyCopySqlTooltipLinkHandler` | class | 处理 Java sqlId 原生悬浮提示中的复制链接点击，将原始 SQL 纯文本写入剪贴板 | `codeInsight.linkHandler`（`#sqltoy-copy/`） |
 
 ## C. include 引用：`@include("sqlId")`（5）
 
@@ -106,6 +107,7 @@
 | 10 | `codeInsight.lineMarkerProvider` | `language="XML"` | `SqlToySqlIdLineMarkerProvider` | 同上 |
 | 11 | `localInspection` | `language="JAVA"`, `level="ERROR"` | `SqlToyUnresolvedSqlIdInspection` | 同上 |
 | 12 | `localInspection` | `language="XML"`, `level="ERROR"` | `SqlToyUnresolvedIncludeInspection` | 同上 |
+| 13 | `codeInsight.linkHandler` | `prefix="#sqltoy-copy/"` | `SqlToyCopySqlTooltipLinkHandler` | 同上 |
 
 模块依赖声明（`<depends>`）：`com.intellij.modules.platform`、`com.intellij.modules.lang`、`com.intellij.modules.xml`、`com.intellij.modules.java`。
 
