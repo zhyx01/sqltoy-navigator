@@ -1,0 +1,20 @@
+<html>
+<body>
+报告 XML 中 <code>@include("sqlId")</code> 引用了不存在的 SqlToy sqlId。
+
+<p>
+  查找采用与 include 跳转完全相同的精确匹配，因此报错范围与
+  <code>Ctrl + Click</code> 可跳转范围始终一致。
+</p>
+
+<p>
+  例如下面的 include 会报错，因为 XML 里不存在 <code>missing_sql_id</code> 定义：
+</p>
+
+<pre>
+&lt;sql id="orders_query"&gt;
+    select * from orders where id = @include("missing_sql_id")
+&lt;/sql&gt;
+</pre>
+</body>
+</html>

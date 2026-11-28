@@ -50,6 +50,7 @@ final class SqlToyJavaSqlIdResolver {
 
     /**
      * 第一个参数为 SqlToy sqlId 的 DAO 方法名称。
+     * todo：后续扩展，或者拿掉，业务场景，非常规引用
      */
     private static final Set<String> SQL_ID_FIRST_ARGUMENT_METHOD_NAMES = Set.of(
             "find",
@@ -179,11 +180,15 @@ final class SqlToyJavaSqlIdResolver {
 
     /**
      * 检查参数是否位于已支持的 SQL 方法首参位置。
+     * <p>
+     * 这里是「高置信 sqlId 位置」的单一定义处：{@link SqlToyUnresolvedSqlIdInspection}
+     * 依据它决定是否报错，{@link SqlToySqlIdAnnotator} 依据它决定是否让出置灰。
+     * 调整 {@link #SQL_ID_FIRST_ARGUMENT_METHOD_NAMES} 会同时改变报错范围。
      *
      * @param expression 要检查的 Java 表达式
      * @return 是 SQL 方法第一个参数时返回 true
      */
-    private static boolean isFirstSqlIdArgument(@NotNull PsiExpression expression) {
+    static boolean isFirstSqlIdArgument(@NotNull PsiExpression expression) {
         if (!(expression.getParent() instanceof PsiExpressionList expressionList)) {
             return false;
         }
@@ -209,11 +214,41 @@ final class SqlToyJavaSqlIdResolver {
      * @return 匹配的 Java 字面量 PSI 元素
      */
     static List<PsiElement> findLiteralTargets(@NotNull Project project, @NotNull String sqlId) {
-        // 索引未就绪时不做全项目扫描，避免在 Dumb Mode 中拖慢编辑器响应。
         if (DumbService.isDumb(project)) {
             return List.of();
         }
 
+        return findLiteralTargetsInProject(project, sqlId);
+    }
+
+    /**
+     * 按数据库方言等价规则查找使用指定 sqlId 的 Java 字符串字面量。
+     *
+     * @param project 当前项目
+     * @param sqlId 要搜索的 sqlId
+     * @return 匹配的 Java 字面量 PSI 元素
+     */
+    static List<PsiElement> findDialectLiteralTargets(@NotNull Project project, @NotNull String sqlId) {
+        if (DumbService.isDumb(project)) {
+            return List.of();
+        }
+
+        List<PsiElement> result = new ArrayList<>();
+        for (String candidateSqlId : SqlToySqlIdXmlResolver.getDialectSqlIdCandidates(sqlId)) {
+            result.addAll(findLiteralTargetsInProject(project, candidateSqlId));
+        }
+
+        return result;
+    }
+
+    /**
+     * 在项目中精确查找使用指定 sqlId 的 Java 字符串字面量。
+     *
+     * @param project 当前项目
+     * @param sqlId 要搜索的 sqlId
+     * @return 匹配的 Java 字面量 PSI 元素
+     */
+    private static List<PsiElement> findLiteralTargetsInProject(@NotNull Project project, @NotNull String sqlId) {
         List<PsiElement> result = new ArrayList<>();
         for (PsiJavaFile javaFile : findCandidateJavaFiles(project, sqlId)) {
             result.addAll(getLiteralTargetsById(javaFile).getOrDefault(sqlId, List.of()));

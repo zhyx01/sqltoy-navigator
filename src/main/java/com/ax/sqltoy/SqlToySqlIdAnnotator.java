@@ -5,14 +5,24 @@ import com.intellij.lang.annotation.Annotator;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.editor.markup.EffectType;
 import com.intellij.openapi.editor.markup.TextAttributes;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiLiteralExpression;
 import org.jetbrains.annotations.NotNull;
 
 import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.util.List;
+
+import javax.swing.JLabel;
 
 /**
- * 为能解析到 XML 定义的 Java sqlId 字符串添加可视下划线。
+ * 为 Java sqlId 字符串添加可视下划线，并对解析不到 XML 定义的候选值置灰。
+ * <p>
+ * 高置信位置（SqlToy DAO 方法首参）的未定义 sqlId 由 {@link SqlToyUnresolvedSqlIdInspection}
+ * 叠加红色波浪线与右侧错误条纹；由于默认主题 {@code ERRORS_ATTRIBUTES} 不覆盖前景色，
+ * 这里保留置灰标注以同时呈现「灰字 + 红波浪」。
  *
  * @author ax
  * @date 2026-05-30
@@ -20,12 +30,17 @@ import java.awt.Color;
 public final class SqlToySqlIdAnnotator implements Annotator {
 
     private static final Color UNDERLINE_COLOR = new Color(104, 168, 113);
+    private static final Color UNRESOLVED_SQL_ID_COLOR = new Color(128, 128, 128);
+    private static final int TOOLTIP_MIN_WIDTH = 140;
+    private static final int TOOLTIP_MAX_WIDTH = 960;
+    private static final int TOOLTIP_PADDING = 4;
+    private static final String TOOLTIP_MAX_HEIGHT = "60vh";
 
     /**
      * 标注存在匹配 XML 目标的 Java sqlId 字面量。
      *
      * @param element 当前正在标注的 PSI 元素
-     * @param holder 用于添加高亮的标注容器
+     * @param holder  用于添加高亮的标注容器
      */
     @Override
     public void annotate(@NotNull PsiElement element, @NotNull AnnotationHolder holder) {
@@ -36,14 +51,28 @@ public final class SqlToySqlIdAnnotator implements Annotator {
 
         String sqlId = SqlToyJavaSqlIdResolver.getSqlId(literalExpression);
         // 不给未解析的候选值加下划线；它们可能只是普通字符串。
-        if (sqlId == null || SqlToySqlIdXmlResolver.findTargets(element.getProject(), sqlId).isEmpty()) {
+        if (sqlId == null) {
             return;
         }
 
-        holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
+        List<SqlToySqlIdXmlResolver.SqlIdTarget> targets = SqlToySqlIdXmlResolver.findDialectTargets(element.getProject(), sqlId);
+        if (targets.isEmpty()) {
+            // 默认主题 ERRORS_ATTRIBUTES 不设前景色，保留置灰可与 inspection 的红色波浪线正交叠加。
+            holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
+                    .range(SqlToyJavaSqlIdResolver.getStringContentTextRange(literalExpression))
+                    .enforcedTextAttributes(createForegroundAttributes(UNRESOLVED_SQL_ID_COLOR))
+                    .create();
+            return;
+        }
+
+        String sqlText = targets.get(0).sqlText();
+        SqlToyCopySqlTooltipLinkHandler.cacheSqlText(element.getProject(), sqlId, sqlText);
+
+        var builder = holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
                 .range(SqlToyJavaSqlIdResolver.getStringContentTextRange(literalExpression))
-                .enforcedTextAttributes(createUnderlineAttributes())
-                .create();
+                .enforcedTextAttributes(createUnderlineAttributes());
+        builder = builder.tooltip(createSqlTooltip(sqlId, sqlText));
+        builder.create();
     }
 
     /**
@@ -56,5 +85,69 @@ public final class SqlToySqlIdAnnotator implements Annotator {
         attributes.setEffectColor(UNDERLINE_COLOR);
         attributes.setEffectType(EffectType.LINE_UNDERSCORE);
         return attributes;
+    }
+
+    /**
+     * 创建仅包含前景色的文本属性。
+     *
+     * @param color 前景色
+     * @return 文本属性
+     */
+    private TextAttributes createForegroundAttributes(@NotNull Color color) {
+        TextAttributes attributes = new TextAttributes();
+        attributes.setForegroundColor(color);
+        return attributes;
+    }
+
+    /**
+     * 创建用于悬浮提示的 SQL 预览内容，顶部右侧附带复制链接。
+     *
+     * @param sqlId   目标 sqlId
+     * @param sqlText SQL 纯文本
+     * @return IDEA tooltip HTML
+     */
+    private String createSqlTooltip(@NotNull String sqlId, @NotNull String sqlText) {
+        int tooltipWidth = calculateTooltipWidth(sqlText);
+        String copyHref = SqlToyCopySqlTooltipLinkHandler.buildCopyHref(sqlId);
+        String copyIconUri = SqlToyCopySqlTooltipLinkHandler.getCopyIconDataUri();
+        // 不把空格替换为 &nbsp;：Swing HTML 会将其解码为 \u00A0（NBSP），全选复制粘贴到 DataGrip 会出现乱码/非法字符。
+        // 顶部操作栏直接放在 body 下，避免外层定宽 div 限制 width='100%' 导致图标在宽弹窗中偏移到中间。
+        return "<html><body style='margin:0;'>"
+                + "<table width='100%' cellspacing='0' cellpadding='0' style='margin:0 0 4px 0;'>"
+                + "<tr>"
+                + "<td align='left' style='color:#8C9099;'>SQL 预览</td>"
+                + "<td align='right'><a href='" + copyHref + "' title='复制 SQL'>"
+                + "<img src='" + copyIconUri + "' width='18' height='18' border='0'/>"
+                + "</a></td>"
+                + "</tr>"
+                + "</table>"
+                + "<div style='"
+                + "width:" + tooltipWidth + "px;"
+                + "max-height:" + TOOLTIP_MAX_HEIGHT + ";"
+                + "overflow-y:auto;"
+                + "overflow-x:auto;"
+                + "box-shadow:none;"
+                + "'>"
+                + "<pre style='margin:0;white-space:pre;box-shadow:none;'>"
+                + StringUtil.escapeXmlEntities(sqlText)
+                + "</pre>"
+                + "</div>"
+                + "</body></html>";
+    }
+
+    /**
+     * 按等宽字体估算 SQL 悬浮提示宽度，并在极短 SQL 时保留最小宽度以避免操作栏折行。
+     *
+     * @param sqlText SQL 纯文本
+     * @return 计算后的提示宽度（像素）
+     */
+    private int calculateTooltipWidth(@NotNull String sqlText) {
+        FontMetrics fontMetrics = new JLabel().getFontMetrics(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        int contentWidth = 0;
+        String[] lines = sqlText.split("\\R", -1);
+        for (String line : lines) {
+            contentWidth = Math.max(contentWidth, fontMetrics.stringWidth(line.replace("\t", "    ")));
+        }
+        return Math.max(TOOLTIP_MIN_WIDTH, Math.min(TOOLTIP_MAX_WIDTH, contentWidth + TOOLTIP_PADDING));
     }
 }

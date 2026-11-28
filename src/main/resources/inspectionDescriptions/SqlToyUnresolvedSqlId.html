@@ -1,0 +1,21 @@
+<html>
+<body>
+报告 Java 代码中无法在 XML 里找到对应 <code>&lt;sql id="..."&gt;</code> 定义的 SqlToy sqlId。
+
+<p>
+  仅当字符串字面量位于 SqlToy DAO 方法（<code>find</code>、<code>findOne</code>、
+  <code>findByMap</code>、<code>getSingleValue</code>）的首个参数位置时才报告，
+  例如 <code>findByMap("view_user_list", params)</code>。
+</p>
+
+<p>
+  其它位置的候选字符串不会被报告，只会被置灰：SqlToy sqlId 没有语法载体，
+  过宽的判定会把 <code>"UTF-8"</code> 这类普通字符串一并标为错误。
+</p>
+
+<p>
+  查找按多数据源方言等价规则进行，<code>gaussdb_</code>、<code>postgresql_</code>、
+  <code>vastbase_</code> 前缀与 Oracle 无前缀写法互为等价。
+</p>
+</body>
+</html>
