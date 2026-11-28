@@ -203,18 +203,22 @@ public final class SqlToyXmlSqlAnnotator implements Annotator {
                     .map(SqlToySqlIdXmlResolver.SqlIdTarget::element)
                     .toList();
 
-            var builder = holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
-                    .range(includeRange)
-                    .enforcedTextAttributes(createIncludeSqlIdAttributes());
-            if (!targets.isEmpty()) {
-                builder.gutterIconRenderer(new SqlToyNavigationGutterIconRenderer(
-                        SqlToyIcons.JUMP_MARKER,
-                        "Navigate to XML SqlToy SQL: " + include.sqlId(),
-                        include.sqlId(),
-                        targets
-                ));
+            // 未解析的 include 由 SqlToyUnresolvedIncludeInspection 标红报错，
+            // 这里不再上色和加图标，避免同一区间上叠两层高亮导致观感不确定。
+            if (targets.isEmpty()) {
+                continue;
             }
-            builder.create();
+
+            holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
+                    .range(includeRange)
+                    .enforcedTextAttributes(createIncludeSqlIdAttributes())
+                    .gutterIconRenderer(new SqlToyNavigationGutterIconRenderer(
+                            SqlToyIcons.JUMP_MARKER,
+                            "Navigate to XML SqlToy SQL: " + include.sqlId(),
+                            include.sqlId(),
+                            targets
+                    ))
+                    .create();
         }
     }
 
