@@ -42,6 +42,10 @@ public final class SqlToySqlSyntaxHighlighter extends SyntaxHighlighterBase {
             "SQLTOY_SQL_PARAMETER",
             DefaultLanguageHighlighterColors.CONSTANT
     );
+    private static final TextAttributesKey DIRECTIVE = TextAttributesKey.createTextAttributesKey(
+            "SQLTOY_SQL_DIRECTIVE",
+            DefaultLanguageHighlighterColors.METADATA
+    );
     private static final TextAttributesKey STRING = TextAttributesKey.createTextAttributesKey(
             "SQLTOY_SQL_STRING",
             DefaultLanguageHighlighterColors.STRING
@@ -74,6 +78,7 @@ public final class SqlToySqlSyntaxHighlighter extends SyntaxHighlighterBase {
     private static final TextAttributesKey[] TABLE_KEYS = pack(TABLE);
     private static final TextAttributesKey[] ALIAS_KEYS = pack(ALIAS);
     private static final TextAttributesKey[] PARAMETER_KEYS = pack(PARAMETER);
+    private static final TextAttributesKey[] DIRECTIVE_KEYS = pack(DIRECTIVE);
     private static final TextAttributesKey[] STRING_KEYS = pack(STRING);
     private static final TextAttributesKey[] NUMBER_KEYS = pack(NUMBER);
     private static final TextAttributesKey[] COMMENT_KEYS = pack(COMMENT);
@@ -121,6 +126,9 @@ public final class SqlToySqlSyntaxHighlighter extends SyntaxHighlighterBase {
         }
         if (tokenType == SqlToySqlTokenTypes.PARAMETER) {
             return PARAMETER_KEYS;
+        }
+        if (tokenType == SqlToySqlTokenTypes.DIRECTIVE) {
+            return DIRECTIVE_KEYS;
         }
         if (tokenType == SqlToySqlTokenTypes.STRING) {
             return STRING_KEYS;
