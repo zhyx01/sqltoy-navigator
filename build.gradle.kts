@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.ax.sqltoy"
-version = "1.1.4"
+version = "1.1.5"
 
 dependencies {
     intellijPlatform {
@@ -24,13 +24,13 @@ intellijPlatform {
         }
 
         changeNotes = """
-            Change version 1.1.4 :
-                1. Alt+Enter on Java sqlId opens a parameter picker and generates MapKit.keys/values for selected SQL named params.
-                2. SQL preview tooltip adds a "生成 MapKit" action next to the copy button.
+            Change version 1.1.5 :
+                1. DAO first-arg sqlId supports Ctrl+Space completion even for empty strings.
+                2. Alt+Enter "选择 SqlToy sqlId…" opens a searchable picker to replace the literal.
 
 
-                1. Java sqlId 上 Alt+Enter 可弹窗勾选 SQL 命名参数，并生成 MapKit.keys/values
-                2. SQL 预览悬浮窗右上角新增「生成 MapKit」入口（位于复制按钮左侧）
+                1. DAO 首参 sqlId 支持 Ctrl+Space 补全（含空串）
+                2. Alt+Enter「选择 SqlToy sqlId…」可搜索弹窗选取并替换
         """.trimIndent()
     }
 }
