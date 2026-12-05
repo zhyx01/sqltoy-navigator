@@ -4,11 +4,15 @@ plugins {
 }
 
 group = "com.ax.sqltoy"
-version = "1.1.2"
+version = "1.1.5"
 
 dependencies {
     intellijPlatform {
-        intellijIdea("2024.1.1")
+        // 2024.1 属于 Community/Ultimate 分叉时代；统一的 intellijIdea() 仅适用于 2025.3+。
+        // useInstaller = false：走 Maven 多平台归档，避免依赖 download.jetbrains.com 安装包 CDN。
+        intellijIdeaCommunity("2024.1.1") {
+            useInstaller = false
+        }
         bundledPlugin("com.intellij.java")
     }
 }
@@ -20,13 +24,13 @@ intellijPlatform {
         }
 
         changeNotes = """
-            Change version 1.1.2 :
-                1. Added a copy icon button to the top-right corner of the Java sqlId SQL preview tooltip to copy raw SQL text with one click.
-                2. Fixed garbled/NBSP characters when manually selecting and copying SQL from the tooltip into DataGrip.
+            Change version 1.1.5 :
+                1. DAO first-arg sqlId supports Ctrl+Space completion even for empty strings.
+                2. Alt+Enter "选择 SqlToy sqlId…" opens a searchable picker to replace the literal.
 
 
-                1. Java sqlId 悬浮 SQL 预览弹窗右上角新增复制图标按钮，支持一键复制原始 SQL 文本
-                2. 修复从悬浮提示全选复制 SQL 粘贴到 DataGrip 时出现乱码/不换行空格（NBSP）的问题
+                1. DAO 首参 sqlId 支持 Ctrl+Space 补全（含空串）
+                2. Alt+Enter「选择 SqlToy sqlId…」可搜索弹窗选取并替换
         """.trimIndent()
     }
 }

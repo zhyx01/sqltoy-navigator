@@ -1,0 +1,1 @@
+List<?> rows = lightDao.find("sc_secure_loop_slice", params);

@@ -64,6 +64,8 @@ public final class SqlToySqlIdReference extends PsiPolyVariantReferenceBase<PsiL
                 .stream()
                 .map(target -> LookupElementBuilder
                         .create(target.sqlId())
+                        .withIcon(SqlToyIcons.SQL_MARKER)
+                        .withCaseSensitivity(false)
                         .withTypeText(target.fileName(), true))
                 .toArray(Object[]::new);
     }

@@ -55,8 +55,9 @@ public final class SqlToySqlIdReferenceContributor extends PsiReferenceContribut
                             return PsiReference.EMPTY_ARRAY;
                         }
 
-                        // 忽略不可能是 SqlToy sqlId 的普通字符串。
-                        if (!SqlToySqlIdXmlResolver.maybeSqlId(sqlId)) {
+                        boolean daoFirstArg = SqlToyJavaSqlIdResolver.isFirstSqlIdArgument(literalExpression);
+                        // DAO 首参：即使空串也挂引用，保证 Ctrl+Space 能出补全；其它位置仍要求像 sqlId。
+                        if (!daoFirstArg && !SqlToySqlIdXmlResolver.maybeSqlId(sqlId)) {
                             return PsiReference.EMPTY_ARRAY;
                         }
 
