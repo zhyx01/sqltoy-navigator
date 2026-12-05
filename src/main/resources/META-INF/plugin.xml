@@ -32,6 +32,7 @@
             <li>增强 XML 中 SQL 内容的编辑体验，支持 SQL 高亮、参数识别和括号匹配。</li>
             <li>支持当前 SQL 块内单词高亮，便于查看字段、别名和参数出现位置。</li>
             <li>Java <code>sqlId</code> 悬浮 SQL 预览支持语法高亮（关键字、<code>:param</code>、<code>@loop</code>/<code>@secure-loop</code>、<code>#[...]</code>）。</li>
+            <li>在 DAO 方法的 <code>sqlId</code> 上 Alt+Enter，或 SQL 预览右上角「生成 MapKit」，可弹窗勾选命名参数并生成 <code>MapKit.keys(...).values(...)</code>。</li>
             <li>对常量定义的 <code>sqlId</code> 添加跳转支持。</li>
             <li>对多数据源的 <code>sqlId</code> 添加跳转支持（目前支持 oracle/vastbase/gaussdb/postgresql）。</li>
             <li>对未被使用或者 Java 代码引用不存在的 XML <code>sqlId</code> 进行置灰提示。</li>
@@ -98,5 +99,14 @@
         <codeInsight.linkHandler
                 prefix="#sqltoy-copy/"
                 handlerClass="com.ax.sqltoy.SqlToyCopySqlTooltipLinkHandler"/>
+        <codeInsight.linkHandler
+                prefix="#sqltoy-mapkit/"
+                handlerClass="com.ax.sqltoy.SqlToyGenerateMapKitTooltipLinkHandler"/>
+        <intentionAction>
+            <language>JAVA</language>
+            <className>com.ax.sqltoy.SqlToyGenerateMapKitIntention</className>
+            <category>SqlToy</category>
+            <descriptionDirectoryName>SqlToyGenerateMapKitIntention</descriptionDirectoryName>
+        </intentionAction>
     </extensions>
 </idea-plugin>

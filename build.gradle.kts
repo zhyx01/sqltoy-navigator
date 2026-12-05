@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.ax.sqltoy"
-version = "1.1.3"
+version = "1.1.4"
 
 dependencies {
     intellijPlatform {
@@ -24,13 +24,13 @@ intellijPlatform {
         }
 
         changeNotes = """
-            Change version 1.1.3 :
-                1. Java sqlId SQL preview tooltip now highlights SqlToy SQL syntax (keywords, :params, @macros, #[]).
-                2. Lexer recognizes hyphenated macros such as @secure-loop / @secure-loop-full.
+            Change version 1.1.4 :
+                1. Alt+Enter on Java sqlId opens a parameter picker and generates MapKit.keys/values for selected SQL named params.
+                2. SQL preview tooltip adds a "生成 MapKit" action next to the copy button.
 
 
-                1. Java sqlId 悬浮 SQL 预览支持语法高亮（关键字、:参数、@宏、#[] 动态片段）
-                2. 词法分析支持带连字符的宏名，如 @secure-loop / @secure-loop-full
+                1. Java sqlId 上 Alt+Enter 可弹窗勾选 SQL 命名参数，并生成 MapKit.keys/values
+                2. SQL 预览悬浮窗右上角新增「生成 MapKit」入口（位于复制按钮左侧）
         """.trimIndent()
     }
 }
