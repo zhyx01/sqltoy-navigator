@@ -63,7 +63,6 @@ final class SqlToySqlLexer extends LexerBase {
     private boolean expectingTableName;
     private boolean expectingAlias;
     private boolean expectingTableAlias;
-    private boolean expectingParameterName;
     private boolean tableContextActive;
     private boolean justReadTableName;
     private int parenthesisDepth;
@@ -93,7 +92,6 @@ final class SqlToySqlLexer extends LexerBase {
         this.expectingTableName = false;
         this.expectingAlias = false;
         this.expectingTableAlias = false;
-        this.expectingParameterName = false;
         this.tableContextActive = false;
         this.justReadTableName = false;
         this.parenthesisDepth = 0;
@@ -191,13 +189,28 @@ final class SqlToySqlLexer extends LexerBase {
             return;
         }
 
+        // SqlToy 宏：@loop / @secure-loop / @include 等，名称允许连字符。
         if (current == '@' && hasSqlToyFunctionName()) {
-            int identifierEnd = scanIdentifier(tokenStart + 1);
-            if (isFunctionName(getTokenText(tokenStart + 1, identifierEnd), identifierEnd)) {
-                tokenEnd = identifierEnd;
+            int macroEnd = scanSqlToyMacroName(tokenStart + 1);
+            if (macroEnd > tokenStart + 1 && isFunctionName(getTokenText(tokenStart + 1, macroEnd), macroEnd)) {
+                tokenEnd = macroEnd;
                 tokenType = SqlToySqlTokenTypes.FUNCTION;
                 return;
             }
+        }
+
+        // SqlToy 动态片段：#[...] 中的 # 单独作为指令标记高亮。
+        if (current == '#' && hasNext('[')) {
+            tokenEnd = tokenStart + 1;
+            tokenType = SqlToySqlTokenTypes.DIRECTIVE;
+            return;
+        }
+
+        // SqlToy 命名参数：:paramName（冒号与名称合并为一个词法单元）。
+        if (current == ':' && tokenStart + 1 < endOffset && isIdentifierStart(buffer.charAt(tokenStart + 1))) {
+            tokenEnd = scanIdentifier(tokenStart + 1);
+            tokenType = SqlToySqlTokenTypes.PARAMETER;
+            return;
         }
 
         if (current == '-' && hasNext('-')) {
@@ -230,9 +243,7 @@ final class SqlToySqlLexer extends LexerBase {
             boolean keyword = KEYWORDS.contains(identifier);
 
             // 先检查上下文标记，再进行通用关键字/标识符分类。
-            if (expectingParameterName) {
-                tokenType = SqlToySqlTokenTypes.PARAMETER;
-            } else if (expectingTableAlias && !keyword) {
+            if (expectingTableAlias && !keyword) {
                 tokenType = SqlToySqlTokenTypes.TABLE_ALIAS;
             } else if (expectingAlias && !keyword) {
                 tokenType = SqlToySqlTokenTypes.ALIAS;
@@ -292,6 +303,33 @@ final class SqlToySqlLexer extends LexerBase {
      */
     private boolean hasSqlToyFunctionName() {
         return tokenStart + 1 < endOffset && isIdentifierStart(buffer.charAt(tokenStart + 1));
+    }
+
+    /**
+     * 扫描 SqlToy 宏名称，允许 {@code secure-loop} 这类连字符分段。
+     *
+     * @param offset {@code @} 之后的第一个偏移量
+     * @return 宏名称结束偏移量
+     */
+    private int scanSqlToyMacroName(int offset) {
+        int start = offset;
+        while (offset < endOffset) {
+            char c = buffer.charAt(offset);
+            if (isIdentifierPart(c)) {
+                offset++;
+                continue;
+            }
+            // 连字符必须夹在两段合法名称之间，避免把减法运算误吞进宏名。
+            if (c == '-'
+                    && offset > start
+                    && offset + 1 < endOffset
+                    && isIdentifierStart(buffer.charAt(offset + 1))) {
+                offset++;
+                continue;
+            }
+            break;
+        }
+        return offset;
     }
 
     /**
@@ -426,14 +464,12 @@ final class SqlToySqlLexer extends LexerBase {
                 boolean tableAliasContext = expectingTableAlias || justReadTableName;
                 expectingAlias = !tableAliasContext;
                 expectingTableAlias = tableAliasContext;
-                expectingParameterName = false;
                 expectingTableName = false;
                 justReadTableName = false;
             } else if (TABLE_INTRODUCERS.contains(keyword)) {
                 // FROM/JOIN/UPDATE/INTO 后的下一个标识符优先按表名处理。
                 expectingAlias = false;
                 expectingTableAlias = false;
-                expectingParameterName = false;
                 expectingTableName = true;
                 tableContextActive = true;
                 justReadTableName = false;
@@ -441,14 +477,12 @@ final class SqlToySqlLexer extends LexerBase {
                 // WHERE/ON/GROUP 等关键字出现后，表名列表上下文结束。
                 expectingAlias = false;
                 expectingTableAlias = false;
-                expectingParameterName = false;
                 expectingTableName = false;
                 tableContextActive = false;
                 justReadTableName = false;
             } else {
                 expectingAlias = false;
                 expectingTableAlias = false;
-                expectingParameterName = false;
                 expectingTableName = false;
                 justReadTableName = false;
             }
@@ -459,7 +493,6 @@ final class SqlToySqlLexer extends LexerBase {
         if (tokenType == SqlToySqlTokenTypes.TABLE) {
             expectingAlias = false;
             expectingTableAlias = true;
-            expectingParameterName = false;
             expectingTableName = false;
             justReadTableName = true;
             return;
@@ -468,7 +501,6 @@ final class SqlToySqlLexer extends LexerBase {
         if (tokenType == SqlToySqlTokenTypes.TABLE_ALIAS) {
             expectingAlias = false;
             expectingTableAlias = false;
-            expectingParameterName = false;
             expectingTableName = false;
             justReadTableName = false;
             return;
@@ -477,16 +509,14 @@ final class SqlToySqlLexer extends LexerBase {
         if (tokenType == SqlToySqlTokenTypes.ALIAS) {
             expectingAlias = false;
             expectingTableAlias = false;
-            expectingParameterName = false;
             expectingTableName = false;
             justReadTableName = false;
             return;
         }
 
-        if (tokenType == SqlToySqlTokenTypes.PARAMETER) {
+        if (tokenType == SqlToySqlTokenTypes.PARAMETER || tokenType == SqlToySqlTokenTypes.DIRECTIVE) {
             expectingAlias = false;
             expectingTableAlias = false;
-            expectingParameterName = false;
             expectingTableName = false;
             justReadTableName = false;
             return;
@@ -505,7 +535,6 @@ final class SqlToySqlLexer extends LexerBase {
         if (tokenType == SqlToySqlTokenTypes.OPERATOR) {
             expectingAlias = false;
             expectingTableAlias = false;
-            expectingParameterName = false;
             justReadTableName = false;
             expectingTableName = false;
             return;
@@ -513,7 +542,6 @@ final class SqlToySqlLexer extends LexerBase {
 
         if (tokenType == SqlToySqlTokenTypes.IDENTIFIER || tokenType == SqlToySqlTokenTypes.FUNCTION) {
             expectingTableAlias = false;
-            expectingParameterName = false;
             justReadTableName = false;
             expectingTableName = false;
             // 普通表达式标识符后可能跟着选择列别名，函数名本身不触发别名期待。
@@ -525,7 +553,6 @@ final class SqlToySqlLexer extends LexerBase {
             // SELECT 'x' name 或 SELECT 1 count 这类写法允许字面量后直接跟列别名。
             expectingAlias = true;
             expectingTableAlias = false;
-            expectingParameterName = false;
             justReadTableName = false;
             expectingTableName = false;
         }
@@ -546,7 +573,6 @@ final class SqlToySqlLexer extends LexerBase {
                 tableContextStates.push(new TableContextState(tableContextActive));
                 expectingAlias = false;
                 expectingTableAlias = false;
-                expectingParameterName = false;
                 expectingTableName = false;
                 tableContextActive = false;
                 justReadTableName = false;
@@ -557,14 +583,12 @@ final class SqlToySqlLexer extends LexerBase {
                 // INSERT INTO table_name (col1, col2)：进入列名列表，禁用表名上下文。
                 expectingAlias = false;
                 expectingTableAlias = false;
-                expectingParameterName = false;
                 expectingTableName = false;
                 tableContextActive = false;
                 justReadTableName = false;
                 return;
             }
 
-            expectingParameterName = false;
             justReadTableName = false;
             return;
         }
@@ -582,14 +606,12 @@ final class SqlToySqlLexer extends LexerBase {
                 // 派生表关闭后通常需要表别名，例如 FROM (SELECT ...) t。
                 expectingAlias = false;
                 expectingTableAlias = true;
-                expectingParameterName = false;
                 expectingTableName = false;
                 tableContextActive = previousState.tableContextActive();
                 justReadTableName = true;
             } else {
                 // 普通表达式括号关闭后可能跟列别名，例如 SELECT (a + b) total。
                 expectingAlias = true;
-                expectingParameterName = false;
                 justReadTableName = false;
             }
 
@@ -599,7 +621,6 @@ final class SqlToySqlLexer extends LexerBase {
             return;
         }
 
-        expectingParameterName = false;
         justReadTableName = false;
     }
 
@@ -613,7 +634,6 @@ final class SqlToySqlLexer extends LexerBase {
         if (punctuation == '.' && justReadTableName) {
             expectingTableName = true;
             expectingTableAlias = false;
-            expectingParameterName = false;
             justReadTableName = false;
             return;
         }
@@ -622,17 +642,6 @@ final class SqlToySqlLexer extends LexerBase {
         if (punctuation == ',' && tableContextActive) {
             expectingTableName = true;
             expectingTableAlias = false;
-            expectingParameterName = false;
-            justReadTableName = false;
-            return;
-        }
-
-        // SqlToy 命名参数使用 :parameterName 语法。
-        if (punctuation == ':' && tokenStart + 1 < endOffset && isIdentifierStart(buffer.charAt(tokenStart + 1))) {
-            expectingAlias = false;
-            expectingTableAlias = false;
-            expectingParameterName = true;
-            expectingTableName = false;
             justReadTableName = false;
             return;
         }
@@ -640,7 +649,6 @@ final class SqlToySqlLexer extends LexerBase {
         if (punctuation != '.') {
             expectingAlias = false;
             expectingTableAlias = false;
-            expectingParameterName = false;
             justReadTableName = false;
         }
     }

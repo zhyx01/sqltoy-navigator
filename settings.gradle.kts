@@ -2,13 +2,17 @@ import org.jetbrains.intellij.platform.gradle.extensions.intellijPlatform
 
 pluginManagement {
     repositories {
-        gradlePluginPortal()
         mavenCentral()
+        gradlePluginPortal()
+    }
+    plugins {
+        id("org.jetbrains.intellij.platform") version "2.20.1"
+        id("org.jetbrains.intellij.platform.settings") version "2.20.1"
     }
 }
 
 plugins {
-    id("org.jetbrains.intellij.platform.settings") version "2.16.0"
+    id("org.jetbrains.intellij.platform.settings")
 }
 
 dependencyResolutionManagement {

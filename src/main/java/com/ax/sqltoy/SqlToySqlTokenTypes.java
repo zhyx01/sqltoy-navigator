@@ -20,6 +20,10 @@ final class SqlToySqlTokenTypes {
     static final IElementType TABLE_ALIAS = new SqlToySqlTokenType("TABLE_ALIAS");
     static final IElementType ALIAS = new SqlToySqlTokenType("ALIAS");
     static final IElementType PARAMETER = new SqlToySqlTokenType("PARAMETER");
+    /**
+     * SqlToy 动态片段标记，例如 {@code #[...]} 中的 {@code #}。
+     */
+    static final IElementType DIRECTIVE = new SqlToySqlTokenType("DIRECTIVE");
     static final IElementType STRING = new SqlToySqlTokenType("STRING");
     static final IElementType NUMBER = new SqlToySqlTokenType("NUMBER");
     static final IElementType LINE_COMMENT = new SqlToySqlTokenType("LINE_COMMENT");
