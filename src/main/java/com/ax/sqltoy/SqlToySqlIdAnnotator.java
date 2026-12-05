@@ -5,7 +5,6 @@ import com.intellij.lang.annotation.Annotator;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.editor.markup.EffectType;
 import com.intellij.openapi.editor.markup.TextAttributes;
-import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiLiteralExpression;
 import org.jetbrains.annotations.NotNull;
@@ -129,7 +128,7 @@ public final class SqlToySqlIdAnnotator implements Annotator {
                 + "box-shadow:none;"
                 + "'>"
                 + "<pre style='margin:0;white-space:pre;box-shadow:none;'>"
-                + StringUtil.escapeXmlEntities(sqlText)
+                + SqlToySqlHtmlHighlighter.toHtml(sqlText)
                 + "</pre>"
                 + "</div>"
                 + "</body></html>";
