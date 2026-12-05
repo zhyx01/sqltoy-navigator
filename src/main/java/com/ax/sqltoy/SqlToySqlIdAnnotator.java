@@ -5,7 +5,6 @@ import com.intellij.lang.annotation.Annotator;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.editor.markup.EffectType;
 import com.intellij.openapi.editor.markup.TextAttributes;
-import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiLiteralExpression;
 import org.jetbrains.annotations.NotNull;
@@ -68,10 +67,14 @@ public final class SqlToySqlIdAnnotator implements Annotator {
         String sqlText = targets.get(0).sqlText();
         SqlToyCopySqlTooltipLinkHandler.cacheSqlText(element.getProject(), sqlId, sqlText);
 
+        boolean canGenerateMapKit = SqlToyJavaSqlIdResolver.isFirstSqlIdArgument(literalExpression)
+                && !SqlToySqlParameterExtractor.extractParameterNames(sqlText).isEmpty();
+        int literalOffset = literalExpression.getTextRange().getStartOffset();
+
         var builder = holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
                 .range(SqlToyJavaSqlIdResolver.getStringContentTextRange(literalExpression))
                 .enforcedTextAttributes(createUnderlineAttributes());
-        builder = builder.tooltip(createSqlTooltip(sqlId, sqlText));
+        builder = builder.tooltip(createSqlTooltip(sqlId, sqlText, canGenerateMapKit, literalOffset));
         builder.create();
     }
 
@@ -100,25 +103,41 @@ public final class SqlToySqlIdAnnotator implements Annotator {
     }
 
     /**
-     * 创建用于悬浮提示的 SQL 预览内容，顶部右侧附带复制链接。
+     * 创建用于悬浮提示的 SQL 预览内容，顶部右侧可附带「生成 MapKit」与复制链接。
      *
-     * @param sqlId   目标 sqlId
-     * @param sqlText SQL 纯文本
+     * @param sqlId             目标 sqlId
+     * @param sqlText           SQL 纯文本
+     * @param canGenerateMapKit 是否显示生成 MapKit 入口
+     * @param literalOffset     sqlId 字面量文档偏移（供链接回定位）
      * @return IDEA tooltip HTML
      */
-    private String createSqlTooltip(@NotNull String sqlId, @NotNull String sqlText) {
+    private String createSqlTooltip(
+            @NotNull String sqlId,
+            @NotNull String sqlText,
+            boolean canGenerateMapKit,
+            int literalOffset
+    ) {
         int tooltipWidth = calculateTooltipWidth(sqlText);
         String copyHref = SqlToyCopySqlTooltipLinkHandler.buildCopyHref(sqlId);
         String copyIconUri = SqlToyCopySqlTooltipLinkHandler.getCopyIconDataUri();
+        String actionsHtml = "";
+        if (canGenerateMapKit) {
+            String mapKitHref = SqlToyGenerateMapKitTooltipLinkHandler.buildMapKitHref(sqlId, literalOffset);
+            String mapKitIconUri = SqlToyGenerateMapKitTooltipLinkHandler.getMapKitIconDataUri();
+            actionsHtml += "<a href='" + mapKitHref + "' title='生成 MapKit' style='margin-right:8px;'>"
+                    + "<img src='" + mapKitIconUri + "' width='18' height='18' border='0'/>"
+                    + "</a>";
+        }
+        actionsHtml += "<a href='" + copyHref + "' title='复制 SQL'>"
+                + "<img src='" + copyIconUri + "' width='18' height='18' border='0'/>"
+                + "</a>";
         // 不把空格替换为 &nbsp;：Swing HTML 会将其解码为 \u00A0（NBSP），全选复制粘贴到 DataGrip 会出现乱码/非法字符。
         // 顶部操作栏直接放在 body 下，避免外层定宽 div 限制 width='100%' 导致图标在宽弹窗中偏移到中间。
         return "<html><body style='margin:0;'>"
                 + "<table width='100%' cellspacing='0' cellpadding='0' style='margin:0 0 4px 0;'>"
                 + "<tr>"
                 + "<td align='left' style='color:#8C9099;'>SQL 预览</td>"
-                + "<td align='right'><a href='" + copyHref + "' title='复制 SQL'>"
-                + "<img src='" + copyIconUri + "' width='18' height='18' border='0'/>"
-                + "</a></td>"
+                + "<td align='right' style='white-space:nowrap;'>" + actionsHtml + "</td>"
                 + "</tr>"
                 + "</table>"
                 + "<div style='"
@@ -129,7 +148,7 @@ public final class SqlToySqlIdAnnotator implements Annotator {
                 + "box-shadow:none;"
                 + "'>"
                 + "<pre style='margin:0;white-space:pre;box-shadow:none;'>"
-                + StringUtil.escapeXmlEntities(sqlText)
+                + SqlToySqlHtmlHighlighter.toHtml(sqlText)
                 + "</pre>"
                 + "</div>"
                 + "</body></html>";
