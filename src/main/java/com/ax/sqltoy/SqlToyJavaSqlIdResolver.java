@@ -207,6 +207,19 @@ final class SqlToyJavaSqlIdResolver {
     }
 
     /**
+     * 若表达式是已支持 DAO 方法的 sqlId 首参，返回所属方法调用。
+     *
+     * @param expression sqlId 表达式
+     * @return 所属 {@link PsiMethodCallExpression}；否则 null
+     */
+    static PsiMethodCallExpression getSqlIdMethodCall(@NotNull PsiExpression expression) {
+        if (!isFirstSqlIdArgument(expression)) {
+            return null;
+        }
+        return (PsiMethodCallExpression) expression.getParent().getParent();
+    }
+
+    /**
      * 查找使用指定 sqlId 的 Java 字符串字面量。
      *
      * @param project 当前项目
