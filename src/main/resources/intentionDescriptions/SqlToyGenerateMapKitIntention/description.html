@@ -1,6 +1,9 @@
 <html>
 <body>
-从当前 sqlId 对应的 XML SQL 中提取命名参数，弹窗勾选后生成
-<code>MapKit.keys(...).values(...)</code> 局部变量，并尽量接到 DAO 方法第二参。
+只要 sqlId 能悬浮出 SQL 预览，且 SQL 中声明了命名参数，即可弹窗勾选并生成
+<code>MapKit.keys(...).values(...)</code> 参数对象。若存在
+<code>&lt;cache-arg param="staffName" alias-name="staffIds"/&gt;</code>，
+会把 SQL 中的 <code>staffIds</code> 替换为实际入参 <code>staffName</code>。
+若该 sqlId 是某个方法调用的第一个参数，会同时接到第二参。
 </body>
 </html>

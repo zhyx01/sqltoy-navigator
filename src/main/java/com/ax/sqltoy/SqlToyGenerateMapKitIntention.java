@@ -21,15 +21,19 @@ import com.intellij.psi.SmartPointerManager;
 import com.intellij.psi.SmartPsiElementPointer;
 import com.intellij.psi.codeStyle.JavaCodeStyleManager;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.psi.xml.XmlTag;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 在 Java sqlId 上生成 MapKit 参数 Map：弹窗勾选参数后插入代码并接到 DAO 第二参。
+ * 在已解析出 SQL 预览、且 SQL 声明了命名参数的 Java sqlId 上生成 MapKit 参数对象。
+ * 弹窗勾选参数后插入局部变量；若 sqlId 是方法调用的第一个参数，再接到第二参。
  *
  * @author ax
  * @date 2026-12-05
@@ -48,6 +52,18 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
         return "SqlToy MapKit";
     }
 
+    /**
+     * SQL 预览已经能出现时，是否还能生成参数对象：SQL 声明了命名参数，且字面量位于方法体内。
+     *
+     * @param literal sqlId 字面量
+     * @param sqlText 预览用的 SQL 纯文本
+     * @return 可以生成时返回 true
+     */
+    static boolean canGenerate(@NotNull PsiLiteralExpression literal, @NotNull String sqlText) {
+        return findInsertAnchor(literal) != null
+                && !SqlToySqlParameterExtractor.extractParameterNames(sqlText).isEmpty();
+    }
+
     @Override
     public boolean isAvailable(@NotNull Project project, Editor editor, @NotNull PsiElement element) {
         Context context = resolveContext(element);
@@ -64,7 +80,7 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
      *
      * @param project 当前项目
      * @param element 锚点 PSI
-     * @return 用户确认并成功写入代码时返回 true；不可用或取消时返回 false
+     * @return 成功写入，或用户取消对话框时返回 true；sqlId 不可用或写入失败时返回 false
      */
     static boolean generateFromElement(@NotNull Project project, @NotNull PsiElement element) {
         // 从 tooltip / EDT 回调进入时未必已在 read-action 中，PSI 解析必须包一层。
@@ -79,7 +95,6 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
             SmartPointerManager pointerManager = SmartPointerManager.getInstance(project);
             return new PreparedGeneration(
                     pointerManager.createSmartPsiElementPointer(context.literal()),
-                    pointerManager.createSmartPsiElementPointer(context.methodCall()),
                     List.copyOf(context.parameterNames())
             );
         });
@@ -89,7 +104,8 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
 
         SqlToyMapKitParamDialog dialog = new SqlToyMapKitParamDialog(project, prepared.parameterNames());
         if (!dialog.showAndGet()) {
-            return false;
+            // 用户取消不是失败，避免预览入口弹出「无法生成」提示。
+            return true;
         }
 
         List<String> selected = dialog.getSelectedParameterNames();
@@ -97,15 +113,15 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
             return false;
         }
 
+        boolean[] inserted = {false};
         WriteCommandAction.runWriteCommandAction(project, "SqlToy MapKit", null, () -> {
             PsiLiteralExpression literal = prepared.literalPointer().getElement();
-            PsiMethodCallExpression methodCall = prepared.methodCallPointer().getElement();
-            if (literal == null || methodCall == null || !literal.isValid() || !methodCall.isValid()) {
+            if (literal == null || !literal.isValid()) {
                 return;
             }
-            insertMapKit(project, new Context(literal, methodCall, prepared.parameterNames()), selected);
+            inserted[0] = insertMapKit(project, new Context(literal, prepared.parameterNames()), selected);
         });
-        return true;
+        return inserted[0];
     }
 
     @Override
@@ -115,7 +131,7 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
     }
 
     /**
-     * 解析光标处 sqlId 对应的方法调用与参数列表。
+     * 解析光标处 sqlId：能悬浮出 SQL 且声明了命名参数，并且位于可插入语句的代码块中。
      *
      * @param element 光标 PSI
      * @return 上下文；不可用时 null
@@ -141,8 +157,7 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
             return null;
         }
 
-        PsiMethodCallExpression methodCall = SqlToyJavaSqlIdResolver.getSqlIdMethodCall(literal);
-        if (methodCall == null) {
+        if (findInsertAnchor(literal) == null) {
             return null;
         }
 
@@ -152,34 +167,46 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
             return null;
         }
 
-        List<String> parameterNames = SqlToySqlParameterExtractor.extractParameterNames(targets.get(0).sqlText());
+        SqlToySqlIdXmlResolver.SqlIdTarget target = targets.get(0);
+        Map<String, String> cacheArgAliases = Map.of();
+        XmlTag sqlTag = SqlToySqlIdXmlResolver.getSqlTag(target);
+        if (sqlTag != null) {
+            cacheArgAliases = SqlToySqlIdXmlResolver.collectCacheArgAliases(sqlTag);
+        }
+
+        // cache-arg：SQL 用 alias-name（如 :staffIds），MapKit 入参用 param（如 staffName）。
+        List<String> parameterNames = SqlToySqlParameterExtractor.extractMapKitParameterNames(
+                target.sqlText(),
+                cacheArgAliases
+        );
         if (parameterNames.isEmpty()) {
             return null;
         }
 
-        return new Context(literal, methodCall, parameterNames);
+        return new Context(literal, parameterNames);
     }
 
     /**
-     * 插入 MapKit 声明并尽量把 DAO 第二参接到该变量。
+     * 插入 MapKit 声明。sqlId 若是某个方法调用的第一个参数，再把第二参接到该变量。
      *
      * @param project  当前项目
      * @param context  sqlId 上下文
      * @param selected 用户勾选的参数名
+     * @return 成功插入声明时返回 true
      */
-    private static void insertMapKit(
+    private static boolean insertMapKit(
             @NotNull Project project,
             @NotNull Context context,
             @NotNull List<String> selected
     ) {
-        PsiMethodCallExpression methodCall = context.methodCall();
-        if (!methodCall.isValid()) {
-            return;
+        PsiLiteralExpression literal = context.literal();
+        if (!literal.isValid()) {
+            return false;
         }
 
-        PsiStatement hostStatement = PsiTreeUtil.getParentOfType(methodCall, PsiStatement.class);
+        PsiStatement hostStatement = findInsertAnchor(literal);
         if (hostStatement == null || !(hostStatement.getParent() instanceof PsiCodeBlock codeBlock)) {
-            return;
+            return false;
         }
 
         String varName = allocateVariableName(codeBlock);
@@ -189,14 +216,54 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
         PsiElement inserted = codeBlock.addBefore(mapKitStatement, hostStatement);
         JavaCodeStyleManager.getInstance(project).shortenClassReferences(inserted);
 
-        wireSecondArgument(factory, methodCall, varName);
+        PsiMethodCallExpression methodCall = findFirstArgumentMethodCall(literal);
+        if (methodCall != null) {
+            wireSecondArgument(factory, methodCall, varName);
+        }
+        return true;
     }
 
     /**
-     * 将 DAO 调用第二参设置为生成的变量；缺失则追加，复杂表达式则跳过。
+     * 找到可在其前插入局部变量的语句：语句本身必须直接位于代码块中。
+     *
+     * @param element 起点 PSI
+     * @return 插入锚点；字段、注解等无法插入时返回 null
+     */
+    private static @Nullable PsiStatement findInsertAnchor(@NotNull PsiElement element) {
+        PsiStatement statement = PsiTreeUtil.getParentOfType(element, PsiStatement.class);
+        if (statement == null || !(statement.getParent() instanceof PsiCodeBlock)) {
+            return null;
+        }
+        return statement;
+    }
+
+    /**
+     * 若表达式是任意方法调用的第一个参数，返回该方法调用。
+     * <p>
+     * 不限制方法名：SQL 预览能出现就说明这是 sqlId，参数对象可以接到第二参。
+     *
+     * @param expression sqlId 表达式
+     * @return 所属方法调用；不是首参时返回 null
+     */
+    private static @Nullable PsiMethodCallExpression findFirstArgumentMethodCall(@NotNull PsiExpression expression) {
+        if (!(expression.getParent() instanceof PsiExpressionList expressionList)) {
+            return null;
+        }
+        if (!(expressionList.getParent() instanceof PsiMethodCallExpression methodCall)) {
+            return null;
+        }
+        PsiExpression[] expressions = expressionList.getExpressions();
+        if (expressions.length == 0 || expressions[0] != expression) {
+            return null;
+        }
+        return methodCall;
+    }
+
+    /**
+     * 将方法调用第二参设置为生成的变量；缺失则追加，复杂表达式则跳过。
      *
      * @param factory    PSI 工厂
-     * @param methodCall DAO 方法调用
+     * @param methodCall 以 sqlId 为第一参数的方法调用
      * @param varName    变量名
      */
     private static void wireSecondArgument(
@@ -272,13 +339,11 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
     /**
      * Intention 解析结果。
      *
-     * @param literal         sqlId 字面量
-     * @param methodCall      DAO 方法调用
-     * @param parameterNames  SQL 中的全部命名参数
+     * @param literal        sqlId 字面量
+     * @param parameterNames SQL 中的全部命名参数
      */
     private record Context(
             @NotNull PsiLiteralExpression literal,
-            @NotNull PsiMethodCallExpression methodCall,
             @NotNull List<String> parameterNames
     ) {
     }
@@ -286,13 +351,11 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
     /**
      * 弹窗前在 read-action 中固化的生成上下文（SmartPointer 跨对话框存活）。
      *
-     * @param literalPointer    sqlId 字面量指针
-     * @param methodCallPointer DAO 方法调用指针
-     * @param parameterNames    SQL 命名参数
+     * @param literalPointer sqlId 字面量指针
+     * @param parameterNames SQL 命名参数
      */
     private record PreparedGeneration(
             @NotNull SmartPsiElementPointer<PsiLiteralExpression> literalPointer,
-            @NotNull SmartPsiElementPointer<PsiMethodCallExpression> methodCallPointer,
             @NotNull List<String> parameterNames
     ) {
     }

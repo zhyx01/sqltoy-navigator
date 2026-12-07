@@ -19,7 +19,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 /**
- * 在 DAO 首参 sqlId 字面量上弹出可搜索列表，选取后替换字符串。
+ * 在高置信 sqlId 字面量上弹出可搜索列表，选取后替换字符串。
+ * <p>
+ * 触发位置：DAO 白名单方法首参，或变量 / 形参名（忽略大小写）包含 {@code SqlId}。
  *
  * @author ax
  * @date 2026-12-05
@@ -102,7 +104,7 @@ public final class SqlToyChooseSqlIdIntention extends PsiElementBaseIntentionAct
     }
 
     /**
-     * 解析 DAO 首参上的 sqlId 字符串字面量。
+     * 解析可选取的 sqlId 字符串字面量。
      *
      * @param element 光标 PSI
      * @return 字面量；不可用时 null
@@ -123,7 +125,7 @@ public final class SqlToyChooseSqlIdIntention extends PsiElementBaseIntentionAct
         if (!(value instanceof String)) {
             return null;
         }
-        if (!SqlToyJavaSqlIdResolver.isFirstSqlIdArgument(literal)) {
+        if (!SqlToyJavaSqlIdResolver.isChoosableSqlIdLiteral(literal)) {
             return null;
         }
         return literal;

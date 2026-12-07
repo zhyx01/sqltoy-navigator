@@ -127,7 +127,7 @@ public final class SqlToyGenerateMapKitTooltipLinkHandler extends TooltipLinkHan
             }
             boolean generated = SqlToyGenerateMapKitIntention.generateFromElement(project, element);
             if (!generated) {
-                showHint(editor, "当前 sqlId 无法生成 MapKit（需为 DAO 首参且 SQL 含命名参数）");
+                showHint(editor, "当前 sqlId 无法生成 MapKit（SQL 需含命名参数，且位于方法体内可插入语句处）");
             }
         });
         return true;

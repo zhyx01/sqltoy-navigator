@@ -21,10 +21,12 @@ import com.intellij.psi.xml.XmlFile;
 import com.intellij.psi.xml.XmlTag;
 import com.intellij.psi.xml.XmlText;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -445,6 +447,61 @@ final class SqlToySqlIdXmlResolver {
         for (XmlTag subTag : tag.getSubTags()) {
             // 递归处理嵌套标签，兼容 SQL 定义被分组或包装的 XML 结构。
             collectSqlIds(subTag, fileName, result);
+        }
+    }
+
+    /**
+     * 从导航目标反查所属的 {@code <sql>} 标签。
+     *
+     * @param target sqlId 导航目标
+     * @return SQL 标签；无法解析时返回 null
+     */
+    static @Nullable XmlTag getSqlTag(@NotNull SqlIdTarget target) {
+        PsiElement element = target.element();
+        if (element instanceof XmlAttributeValue valueElement) {
+            return getSqlTagForIdValue(valueElement);
+        }
+        if (element instanceof XmlAttribute attribute && "id".equals(attribute.getName())) {
+            XmlTag tag = attribute.getParent();
+            return isSqlToySqlTag(tag) ? tag : null;
+        }
+        return null;
+    }
+
+    /**
+     * 收集 {@code <cache-arg param="..." alias-name="..."/>} 的别名映射。
+     * <p>
+     * 运行时用 {@code param} 入参，经缓存翻译后写入 SQL 中的 {@code alias-name}。
+     * 生成 MapKit 时需把 SQL 里的 alias 替换回 param。
+     *
+     * @param sqlTag {@code <sql>} 标签
+     * @return {@code alias-name -> param}；无映射时为空 Map
+     */
+    static @NotNull Map<String, String> collectCacheArgAliases(@NotNull XmlTag sqlTag) {
+        Map<String, String> aliasToParam = new LinkedHashMap<>();
+        collectCacheArgAliasesRecursive(sqlTag, aliasToParam);
+        return aliasToParam;
+    }
+
+    /**
+     * 递归收集 cache-arg 别名映射。
+     *
+     * @param tag          当前 XML 标签
+     * @param aliasToParam 输出映射
+     */
+    private static void collectCacheArgAliasesRecursive(
+            @NotNull XmlTag tag,
+            @NotNull Map<String, String> aliasToParam
+    ) {
+        if ("cache-arg".equals(tag.getName())) {
+            String param = tag.getAttributeValue("param");
+            String aliasName = tag.getAttributeValue("alias-name");
+            if (param != null && !param.isBlank() && aliasName != null && !aliasName.isBlank()) {
+                aliasToParam.put(aliasName.trim(), param.trim());
+            }
+        }
+        for (XmlTag subTag : tag.getSubTags()) {
+            collectCacheArgAliasesRecursive(subTag, aliasToParam);
         }
     }
 

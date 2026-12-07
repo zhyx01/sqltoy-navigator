@@ -67,8 +67,7 @@ public final class SqlToySqlIdAnnotator implements Annotator {
         String sqlText = targets.get(0).sqlText();
         SqlToyCopySqlTooltipLinkHandler.cacheSqlText(element.getProject(), sqlId, sqlText);
 
-        boolean canGenerateMapKit = SqlToyJavaSqlIdResolver.isFirstSqlIdArgument(literalExpression)
-                && !SqlToySqlParameterExtractor.extractParameterNames(sqlText).isEmpty();
+        boolean canGenerateMapKit = SqlToyGenerateMapKitIntention.canGenerate(literalExpression, sqlText);
         int literalOffset = literalExpression.getTextRange().getStartOffset();
 
         var builder = holder.newSilentAnnotation(HighlightSeverity.INFORMATION)

@@ -32,8 +32,8 @@
             <li>增强 XML 中 SQL 内容的编辑体验，支持 SQL 高亮、参数识别和括号匹配。</li>
             <li>支持当前 SQL 块内单词高亮，便于查看字段、别名和参数出现位置。</li>
             <li>Java <code>sqlId</code> 悬浮 SQL 预览支持语法高亮（关键字、<code>:param</code>、<code>@loop</code>/<code>@secure-loop</code>、<code>#[...]</code>）。</li>
-            <li>在 DAO 方法的 <code>sqlId</code> 上 Alt+Enter，或 SQL 预览右上角「生成 MapKit」，可弹窗勾选命名参数并生成 <code>MapKit.keys(...).values(...)</code>。</li>
-            <li>DAO 首参 <code>sqlId</code> 支持 Ctrl+Space 补全；Alt+Enter「选择 SqlToy sqlId…」可搜索弹窗选取。</li>
+            <li>Java <code>sqlId</code> 能悬浮出 SQL 预览且 SQL 声明了命名参数时，可 Alt+Enter 或在预览右上角生成 <code>MapKit.keys(...).values(...)</code> 参数对象；<code>cache-arg</code> 会把 <code>alias-name</code> 替换为实际 <code>param</code>。</li>
+            <li>DAO 首参，或变量 / 形参名含 <code>SqlId</code> 的字符串，支持 Ctrl+Space 补全与 Alt+Enter「选择 SqlToy sqlId…」弹窗选取。</li>
             <li>对常量定义的 <code>sqlId</code> 添加跳转支持。</li>
             <li>对多数据源的 <code>sqlId</code> 添加跳转支持（目前支持 oracle/vastbase/gaussdb/postgresql）。</li>
             <li>对未被使用或者 Java 代码引用不存在的 XML <code>sqlId</code> 进行置灰提示。</li>

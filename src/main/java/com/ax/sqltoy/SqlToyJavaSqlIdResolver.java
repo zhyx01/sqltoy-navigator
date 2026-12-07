@@ -7,6 +7,7 @@ import com.intellij.openapi.util.Key;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.JavaRecursiveElementWalkingVisitor;
+import com.intellij.psi.PsiAssignmentExpression;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiExpressionList;
@@ -16,9 +17,12 @@ import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiJavaToken;
 import com.intellij.psi.PsiLiteralExpression;
 import com.intellij.psi.PsiManager;
+import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiMethodCallExpression;
 import com.intellij.psi.PsiModifier;
+import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiReferenceExpression;
+import com.intellij.psi.PsiVariable;
 import com.intellij.psi.search.FileTypeIndex;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.PsiSearchHelper;
@@ -26,11 +30,13 @@ import com.intellij.psi.util.CachedValue;
 import com.intellij.psi.util.CachedValueProvider;
 import com.intellij.psi.util.CachedValuesManager;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -217,6 +223,103 @@ final class SqlToyJavaSqlIdResolver {
             return null;
         }
         return (PsiMethodCallExpression) expression.getParent().getParent();
+    }
+
+    /**
+     * 是否可作为「选择 / 补全 sqlId」的高置信位置：
+     * DAO 白名单方法首参，或赋值目标 / 方法形参名（忽略大小写）包含 {@code SqlId}。
+     *
+     * @param expression 字符串字面量等表达式
+     * @return 可选择或补全时返回 true
+     */
+    static boolean isChoosableSqlIdLiteral(@NotNull PsiExpression expression) {
+        return isFirstSqlIdArgument(expression) || isSqlIdNamedContext(expression);
+    }
+
+    /**
+     * 名称（忽略大小写）是否包含 {@code SqlId} 子串。
+     *
+     * @param name 变量名或形参名
+     * @return 包含时返回 true
+     */
+    static boolean nameContainsSqlId(@Nullable String name) {
+        return name != null && name.toLowerCase(Locale.ROOT).contains("sqlid");
+    }
+
+    /**
+     * 字面量是否赋给 / 传入名称含 SqlId 的变量或形参。
+     * <p>
+     * 覆盖：{@code String querySqlId = "..."}、{@code this.sqlId = "..."}、
+     * {@code foo(..., "...")} 且对应形参名为 {@code xxxSqlId}。
+     *
+     * @param expression 右侧或实参表达式
+     * @return 命中命名约定时返回 true
+     */
+    static boolean isSqlIdNamedContext(@NotNull PsiExpression expression) {
+        PsiElement parent = expression.getParent();
+
+        if (parent instanceof PsiVariable variable && variable.getInitializer() == expression) {
+            return nameContainsSqlId(variable.getName());
+        }
+
+        if (parent instanceof PsiAssignmentExpression assignment
+                && assignment.getRExpression() == expression) {
+            return nameContainsSqlId(resolveAssignedName(assignment.getLExpression()));
+        }
+
+        if (parent instanceof PsiExpressionList expressionList
+                && expressionList.getParent() instanceof PsiMethodCallExpression methodCall) {
+            return nameContainsSqlId(resolveArgumentParameterName(methodCall, expression));
+        }
+
+        return false;
+    }
+
+    /**
+     * 解析赋值左侧的简单名称（字段 / 局部变量引用）。
+     *
+     * @param left 赋值左侧表达式
+     * @return 引用名；无法解析时 null
+     */
+    private static @Nullable String resolveAssignedName(@Nullable PsiExpression left) {
+        if (left instanceof PsiReferenceExpression referenceExpression) {
+            return referenceExpression.getReferenceName();
+        }
+        return null;
+    }
+
+    /**
+     * 解析方法实参对应的形参名。
+     *
+     * @param methodCall 方法调用
+     * @param argument   当前实参表达式
+     * @return 形参名；无法解析或越界时 null
+     */
+    private static @Nullable String resolveArgumentParameterName(
+            @NotNull PsiMethodCallExpression methodCall,
+            @NotNull PsiExpression argument
+    ) {
+        PsiExpression[] arguments = methodCall.getArgumentList().getExpressions();
+        int index = -1;
+        for (int i = 0; i < arguments.length; i++) {
+            if (arguments[i] == argument) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0) {
+            return null;
+        }
+
+        PsiMethod method = methodCall.resolveMethod();
+        if (method == null) {
+            return null;
+        }
+        PsiParameter[] parameters = method.getParameterList().getParameters();
+        if (index >= parameters.length) {
+            return null;
+        }
+        return parameters[index].getName();
     }
 
     /**
