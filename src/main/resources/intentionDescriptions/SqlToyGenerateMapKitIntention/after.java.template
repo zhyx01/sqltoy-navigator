@@ -1,2 +1,2 @@
-final var params = MapKit.keys("fields", "staffIds").values(null /* fields */, null /* staffIds */);
+Map<String, Object> params = MapKit.keys("fields", "staffIds").values(null /* fields */, null /* staffIds */);
 List<?> rows = lightDao.find("sc_loop_sql", params);

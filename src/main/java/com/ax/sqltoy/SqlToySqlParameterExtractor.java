@@ -26,6 +26,9 @@ import java.util.Set;
  */
 final class SqlToySqlParameterExtractor {
 
+    /**
+     * 工具类，不需要创建实例。
+     */
     private SqlToySqlParameterExtractor() {
     }
 
@@ -94,7 +97,7 @@ final class SqlToySqlParameterExtractor {
         for (Map.Entry<String, String> entry : aliasToParam.entrySet()) {
             String alias = entry.getKey();
             String param = entry.getValue();
-            if (alias == null || alias.isBlank() || param == null || param.isBlank()) {
+            if (Objects.isNull(alias) || alias.isBlank() || Objects.isNull(param) || param.isBlank()) {
                 continue;
             }
             lookup.put(alias.trim().toLowerCase(Locale.ROOT), param.trim());
@@ -106,7 +109,7 @@ final class SqlToySqlParameterExtractor {
         Set<String> unique = new LinkedHashSet<>();
         for (String name : parameterNames) {
             String replacement = lookup.get(name.toLowerCase(Locale.ROOT));
-            unique.add(replacement != null ? replacement : name);
+            unique.add(Objects.nonNull(replacement) ? replacement : name);
         }
         return new ArrayList<>(unique);
     }

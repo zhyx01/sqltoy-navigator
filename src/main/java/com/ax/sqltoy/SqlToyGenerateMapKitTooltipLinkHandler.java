@@ -43,8 +43,15 @@ public final class SqlToyGenerateMapKitTooltipLinkHandler extends TooltipLinkHan
      */
     static final String LINK_PREFIX = "#sqltoy-mapkit/";
 
+    /**
+     * 浅色主题下 MapKit 图标的 Data URI。
+     */
     private static final String LIGHT_MAPKIT_ICON_DATA_URI =
             createMapKitIconDataUri(new Color(0x4E, 0x51, 0x57));
+
+    /**
+     * 深色主题下 MapKit 图标的 Data URI。
+     */
     private static final String DARK_MAPKIT_ICON_DATA_URI =
             createMapKitIconDataUri(new Color(0xCE, 0xD0, 0xD6));
 
@@ -81,7 +88,7 @@ public final class SqlToyGenerateMapKitTooltipLinkHandler extends TooltipLinkHan
     @Override
     public boolean handleLink(@NotNull String refSuffix, @NotNull Editor editor) {
         ParsedLink parsed = parseRefSuffix(refSuffix);
-        if (parsed == null) {
+        if (Objects.isNull(parsed)) {
             return false;
         }
 
@@ -94,7 +101,7 @@ public final class SqlToyGenerateMapKitTooltipLinkHandler extends TooltipLinkHan
             PsiDocumentManager documentManager = PsiDocumentManager.getInstance(project);
             documentManager.commitDocument(editor.getDocument());
             PsiFile psiFile = documentManager.getPsiFile(editor.getDocument());
-            if (psiFile == null) {
+            if (Objects.isNull(psiFile)) {
                 return null;
             }
 
@@ -104,13 +111,13 @@ public final class SqlToyGenerateMapKitTooltipLinkHandler extends TooltipLinkHan
             }
 
             PsiElement element = psiFile.findElementAt(offset);
-            if (element == null) {
+            if (Objects.isNull(element)) {
                 return null;
             }
             return SmartPointerManager.getInstance(project).createSmartPsiElementPointer(element);
         });
 
-        if (pointer == null) {
+        if (Objects.isNull(pointer)) {
             showHint(editor, "无法定位 sqlId");
             return true;
         }
@@ -121,7 +128,7 @@ public final class SqlToyGenerateMapKitTooltipLinkHandler extends TooltipLinkHan
                 return;
             }
             PsiElement element = ReadAction.compute(pointer::getElement);
-            if (element == null) {
+            if (Objects.isNull(element)) {
                 showHint(editor, "无法定位 sqlId");
                 return;
             }
@@ -159,6 +166,12 @@ public final class SqlToyGenerateMapKitTooltipLinkHandler extends TooltipLinkHan
         }
     }
 
+    /**
+     * 在编辑器中延迟弹出轻量提示信息。
+     *
+     * @param editor  当前编辑器
+     * @param message 提示文案
+     */
     private static void showHint(@NotNull Editor editor, @NotNull String message) {
         SwingUtilities.invokeLater(() -> {
             if (!editor.isDisposed()) {
@@ -167,6 +180,12 @@ public final class SqlToyGenerateMapKitTooltipLinkHandler extends TooltipLinkHan
         });
     }
 
+    /**
+     * 悬浮链接参数解析结果。
+     *
+     * @param sqlId         解码后的 sqlId
+     * @param literalOffset sqlId 字面量在文档中的起始偏移量
+     */
     private record ParsedLink(@NotNull String sqlId, int literalOffset) {
     }
 

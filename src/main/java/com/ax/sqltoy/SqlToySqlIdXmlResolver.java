@@ -205,6 +205,10 @@ final class SqlToySqlIdXmlResolver {
      * @return 所有发现的 XML sqlId 目标
      */
     static List<SqlIdTarget> findAllTargets(@NotNull Project project) {
+        if (DumbService.isDumb(project)) {
+            return List.of();
+        }
+
         List<SqlIdTarget> result = new ArrayList<>();
 
         GlobalSearchScope scope = GlobalSearchScope.projectScope(project);
@@ -496,7 +500,7 @@ final class SqlToySqlIdXmlResolver {
         if ("cache-arg".equals(tag.getName())) {
             String param = tag.getAttributeValue("param");
             String aliasName = tag.getAttributeValue("alias-name");
-            if (param != null && !param.isBlank() && aliasName != null && !aliasName.isBlank()) {
+            if (Objects.nonNull(param) && !param.isBlank() && Objects.nonNull(aliasName) && !aliasName.isBlank()) {
                 aliasToParam.put(aliasName.trim(), param.trim());
             }
         }

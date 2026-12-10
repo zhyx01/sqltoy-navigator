@@ -16,7 +16,9 @@ import com.intellij.psi.SmartPsiElementPointer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 在高置信 sqlId 字面量上弹出可搜索列表，选取后替换字符串。
@@ -28,26 +30,51 @@ import java.util.List;
  */
 public final class SqlToyChooseSqlIdIntention extends PsiElementBaseIntentionAction {
 
+    /**
+     * 返回意图操作展示名称。
+     *
+     * @return 意图操作名称
+     */
     @Override
     public @NotNull String getText() {
         return "选择 SqlToy sqlId…";
     }
 
+    /**
+     * 返回意图操作所属分类名称。
+     *
+     * @return 意图操作家族名称
+     */
     @Override
     public @NotNull String getFamilyName() {
         return "SqlToy sqlId";
     }
 
+    /**
+     * 判断当前光标处是否可触发 sqlId 选择弹窗。
+     *
+     * @param project 当前项目
+     * @param editor  当前编辑器
+     * @param element 光标处的 PSI 元素
+     * @return 可触发时返回 true
+     */
     @Override
     public boolean isAvailable(@NotNull Project project, Editor editor, @NotNull PsiElement element) {
-        return resolveLiteral(element) != null;
+        return Objects.nonNull(resolveLiteral(element));
     }
 
+    /**
+     * 弹出可搜索列表供用户选择 sqlId，并将选中的值写入当前字符串字面量。
+     *
+     * @param project 当前项目
+     * @param editor  当前编辑器
+     * @param element 光标处的 PSI 元素
+     */
     @Override
     public void invoke(@NotNull Project project, Editor editor, @NotNull PsiElement element) {
         Prepared prepared = ReadAction.compute(() -> {
             PsiLiteralExpression literal = resolveLiteral(element);
-            if (literal == null || !literal.isValid()) {
+            if (Objects.isNull(literal) || !literal.isValid()) {
                 return null;
             }
             List<SqlToySqlIdXmlResolver.SqlIdTarget> targets =
@@ -55,6 +82,16 @@ public final class SqlToyChooseSqlIdIntention extends PsiElementBaseIntentionAct
             if (targets.isEmpty()) {
                 return null;
             }
+            // 仅向 UI 传递纯文本候选项，避免跨 ReadAction 和模态弹窗持有 PSI 引用。
+            List<SqlToySqlIdChooserDialog.SqlIdOption> options = targets.stream()
+                    .map(target -> new SqlToySqlIdChooserDialog.SqlIdOption(target.sqlId(), target.fileName()))
+                    .distinct()
+                    .sorted(Comparator
+                            .comparing(SqlToySqlIdChooserDialog.SqlIdOption::sqlId, String.CASE_INSENSITIVE_ORDER)
+                            .thenComparing(SqlToySqlIdChooserDialog.SqlIdOption::sqlId)
+                            .thenComparing(SqlToySqlIdChooserDialog.SqlIdOption::fileName, String.CASE_INSENSITIVE_ORDER)
+                            .thenComparing(SqlToySqlIdChooserDialog.SqlIdOption::fileName))
+                    .toList();
             String current = "";
             Object value = literal.getValue();
             if (value instanceof String text) {
@@ -62,17 +99,17 @@ public final class SqlToyChooseSqlIdIntention extends PsiElementBaseIntentionAct
             }
             return new Prepared(
                     SmartPointerManager.getInstance(project).createSmartPsiElementPointer(literal),
-                    List.copyOf(targets),
+                    options,
                     current
             );
         });
-        if (prepared == null) {
+        if (Objects.isNull(prepared)) {
             return;
         }
 
         SqlToySqlIdChooserDialog dialog = new SqlToySqlIdChooserDialog(
                 project,
-                prepared.targets(),
+                prepared.options(),
                 prepared.currentSqlId()
         );
         if (!dialog.showAndGet()) {
@@ -80,13 +117,13 @@ public final class SqlToyChooseSqlIdIntention extends PsiElementBaseIntentionAct
         }
 
         String selected = dialog.getSelectedSqlId();
-        if (selected == null || selected.isEmpty()) {
+        if (Objects.isNull(selected) || selected.isEmpty()) {
             return;
         }
 
         WriteCommandAction.runWriteCommandAction(project, getFamilyName(), null, () -> {
             PsiLiteralExpression literal = prepared.literalPointer().getElement();
-            if (literal == null || !literal.isValid()) {
+            if (Objects.isNull(literal) || !literal.isValid()) {
                 return;
             }
             PsiElementFactory factory = JavaPsiFacade.getElementFactory(project);
@@ -98,6 +135,11 @@ public final class SqlToyChooseSqlIdIntention extends PsiElementBaseIntentionAct
         });
     }
 
+    /**
+     * 声明本意图操作不在写动作内启动，避免模态对话框阻塞写锁。
+     *
+     * @return 固定返回 false
+     */
     @Override
     public boolean startInWriteAction() {
         return false;
@@ -118,7 +160,7 @@ public final class SqlToyChooseSqlIdIntention extends PsiElementBaseIntentionAct
         } else if (element.getParent() instanceof PsiLiteralExpression parent) {
             literal = parent;
         }
-        if (literal == null) {
+        if (Objects.isNull(literal)) {
             return null;
         }
         Object value = literal.getValue();
@@ -146,9 +188,16 @@ public final class SqlToyChooseSqlIdIntention extends PsiElementBaseIntentionAct
                 .replace("\t", "\\t");
     }
 
+    /**
+     * 弹窗前在 read-action 中固化的选择上下文。
+     *
+     * @param literalPointer 目标 sqlId 字面量智能指针
+     * @param options        排序后的纯文本 sqlId 候选项列表
+     * @param currentSqlId   字面量当前文本值
+     */
     private record Prepared(
             @NotNull SmartPsiElementPointer<PsiLiteralExpression> literalPointer,
-            @NotNull List<SqlToySqlIdXmlResolver.SqlIdTarget> targets,
+            @NotNull List<SqlToySqlIdChooserDialog.SqlIdOption> options,
             @NotNull String currentSqlId
     ) {
     }

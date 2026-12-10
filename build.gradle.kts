@@ -25,12 +25,14 @@ intellijPlatform {
 
         changeNotes = """
             Change version 1.1.5 :
-                1. DAO first-arg sqlId supports Ctrl+Space completion even for empty strings.
-                2. Alt+Enter "选择 SqlToy sqlId…" opens a searchable picker to replace the literal.
+                1. Added SQL syntax highlighting to the Java sqlId hover preview tooltip (keywords, :param, @loop/@secure-loop macros, #[...] directives).
+                2. Added MapKit parameter generation via Alt+Enter and a tooltip header icon button, with interactive parameter selection, <cache-arg> alias-name -> param mapping, JDK 8+ compatible Map<String, Object> declaration, and safe second-argument wiring.
+                3. Added Ctrl+Space sqlId completion (including empty strings) and Alt+Enter searchable sqlId picker on DAO first arguments and variables/parameters named with SqlId.
 
 
-                1. DAO 首参 sqlId 支持 Ctrl+Space 补全（含空串）
-                2. Alt+Enter「选择 SqlToy sqlId…」可搜索弹窗选取并替换
+                1. Java sqlId 悬浮 SQL 预览新增语法高亮（支持关键字、:param、@loop/@secure-loop 宏、#[...] 动态片段）
+                2. 新增 MapKit 参数生成功能（支持 Alt+Enter 与悬浮预览右上角图标入口），支持弹窗选参、cache-arg 别名替换、JDK 8+ 兼容的 Map<String, Object> 声明及安全接入方法第二参
+                3. DAO 首参及变量/形参名含 SqlId 的字符串字面量支持 Ctrl+Space 补全（含空串）与 Alt+Enter「选择 SqlToy sqlId…」可搜索弹窗选取
         """.trimIndent()
     }
 }

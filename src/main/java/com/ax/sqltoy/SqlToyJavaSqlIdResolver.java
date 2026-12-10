@@ -38,6 +38,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -213,19 +214,6 @@ final class SqlToyJavaSqlIdResolver {
     }
 
     /**
-     * 若表达式是已支持 DAO 方法的 sqlId 首参，返回所属方法调用。
-     *
-     * @param expression sqlId 表达式
-     * @return 所属 {@link PsiMethodCallExpression}；否则 null
-     */
-    static PsiMethodCallExpression getSqlIdMethodCall(@NotNull PsiExpression expression) {
-        if (!isFirstSqlIdArgument(expression)) {
-            return null;
-        }
-        return (PsiMethodCallExpression) expression.getParent().getParent();
-    }
-
-    /**
      * 是否可作为「选择 / 补全 sqlId」的高置信位置：
      * DAO 白名单方法首参，或赋值目标 / 方法形参名（忽略大小写）包含 {@code SqlId}。
      *
@@ -243,7 +231,7 @@ final class SqlToyJavaSqlIdResolver {
      * @return 包含时返回 true
      */
     static boolean nameContainsSqlId(@Nullable String name) {
-        return name != null && name.toLowerCase(Locale.ROOT).contains("sqlid");
+        return Objects.nonNull(name) && name.toLowerCase(Locale.ROOT).contains("sqlid");
     }
 
     /**
@@ -312,7 +300,7 @@ final class SqlToyJavaSqlIdResolver {
         }
 
         PsiMethod method = methodCall.resolveMethod();
-        if (method == null) {
+        if (Objects.isNull(method)) {
             return null;
         }
         PsiParameter[] parameters = method.getParameterList().getParameters();

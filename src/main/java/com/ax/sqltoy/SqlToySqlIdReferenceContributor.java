@@ -55,10 +55,11 @@ public final class SqlToySqlIdReferenceContributor extends PsiReferenceContribut
                             return PsiReference.EMPTY_ARRAY;
                         }
 
-                        boolean choosable = SqlToyJavaSqlIdResolver.isChoosableSqlIdLiteral(literalExpression);
-                        // 高置信位置（DAO 首参 / 名称含 SqlId）：即使空串也挂引用，保证 Ctrl+Space 能出补全；
-                        // 其它位置仍要求像 sqlId。
-                        if (!choosable && !SqlToySqlIdXmlResolver.maybeSqlId(sqlId)) {
+                        boolean validCandidate = SqlToySqlIdXmlResolver.maybeSqlId(sqlId);
+                        // 高置信位置（DAO 首参 / 名称含 SqlId）在空串时也挂引用，保证 Ctrl+Space 能出补全；
+                        // 非空且不符合 sqlId 字符规则的普通文本直接短路，避免频繁触发 resolveMethod()。
+                        if (!validCandidate
+                                && (!sqlId.isEmpty() || !SqlToyJavaSqlIdResolver.isChoosableSqlIdLiteral(literalExpression))) {
                             return PsiReference.EMPTY_ARRAY;
                         }
 

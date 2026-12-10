@@ -8,6 +8,7 @@ import com.intellij.openapi.editor.markup.TextAttributes;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.TokenType;
 import com.intellij.psi.tree.IElementType;
+import com.intellij.ui.JBColor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -23,25 +24,32 @@ import java.util.Objects;
  */
 final class SqlToySqlHtmlHighlighter {
 
+    /**
+     * 用于把 SQL 文本词法切分并映射到高亮属性的共享高亮器。
+     */
     private static final SqlToySqlSyntaxHighlighter HIGHLIGHTER = new SqlToySqlSyntaxHighlighter();
 
     /**
-     * 与 XML 侧 annotator 对齐的兜底色，避免主题未配置对应属性时失去区分度。
+     * 适配明暗主题的兜底色（深色与 XML 侧 annotator 对齐，浅色保证白底可读性），
+     * 避免主题未配置对应属性时失去区分度。
      */
-    private static final Color FALLBACK_FUNCTION = new Color(86, 156, 214);
-    private static final Color FALLBACK_PARAMETER = new Color(220, 220, 120);
-    private static final Color FALLBACK_DIRECTIVE = new Color(197, 134, 192);
-    private static final Color FALLBACK_KEYWORD = new Color(86, 156, 214);
-    private static final Color FALLBACK_STRING = new Color(206, 145, 120);
-    private static final Color FALLBACK_NUMBER = new Color(181, 206, 168);
-    private static final Color FALLBACK_COMMENT = new Color(106, 153, 85);
-    private static final Color FALLBACK_TABLE = new Color(78, 201, 176);
-    private static final Color FALLBACK_ALIAS = new Color(156, 220, 254);
-    private static final Color FALLBACK_IDENTIFIER = new Color(156, 220, 254);
-    private static final Color FALLBACK_OPERATOR = new Color(212, 212, 212);
-    private static final Color FALLBACK_PUNCTUATION = new Color(212, 212, 212);
-    private static final Color FALLBACK_BAD = new Color(244, 71, 71);
+    private static final Color FALLBACK_FUNCTION = new JBColor(new Color(0x00, 0x62, 0x7A), new Color(86, 156, 214));
+    private static final Color FALLBACK_PARAMETER = new JBColor(new Color(0x87, 0x10, 0x94), new Color(220, 220, 120));
+    private static final Color FALLBACK_DIRECTIVE = new JBColor(new Color(0x9E, 0x88, 0x0D), new Color(197, 134, 192));
+    private static final Color FALLBACK_KEYWORD = new JBColor(new Color(0x00, 0x33, 0xB3), new Color(86, 156, 214));
+    private static final Color FALLBACK_STRING = new JBColor(new Color(0x06, 0x7D, 0x17), new Color(206, 145, 120));
+    private static final Color FALLBACK_NUMBER = new JBColor(new Color(0x17, 0x50, 0xEB), new Color(181, 206, 168));
+    private static final Color FALLBACK_COMMENT = new JBColor(new Color(0x8C, 0x8C, 0x8C), new Color(106, 153, 85));
+    private static final Color FALLBACK_TABLE = new JBColor(new Color(0x00, 0x62, 0x7A), new Color(78, 201, 176));
+    private static final Color FALLBACK_ALIAS = new JBColor(new Color(0x08, 0x08, 0x08), new Color(156, 220, 254));
+    private static final Color FALLBACK_IDENTIFIER = new JBColor(new Color(0x08, 0x08, 0x08), new Color(156, 220, 254));
+    private static final Color FALLBACK_OPERATOR = new JBColor(new Color(0x08, 0x08, 0x08), new Color(212, 212, 212));
+    private static final Color FALLBACK_PUNCTUATION = new JBColor(new Color(0x08, 0x08, 0x08), new Color(212, 212, 212));
+    private static final Color FALLBACK_BAD = new JBColor(new Color(0xCC, 0x00, 0x00), new Color(244, 71, 71));
 
+    /**
+     * 工具类，不需要创建实例。
+     */
     private SqlToySqlHtmlHighlighter() {
     }
 

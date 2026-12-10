@@ -119,24 +119,33 @@ public final class SqlToySqlIdAnnotator implements Annotator {
         int tooltipWidth = calculateTooltipWidth(sqlText);
         String copyHref = SqlToyCopySqlTooltipLinkHandler.buildCopyHref(sqlId);
         String copyIconUri = SqlToyCopySqlTooltipLinkHandler.getCopyIconDataUri();
-        String actionsHtml = "";
+        // Swing HTMLEditorKit 会忽略 inline <a> 上的 margin-right，这里改用独立 td + padding-right 拉开按钮间距，
+        // 同时不引入 &nbsp; 避免全选复制时混入不可见空格字符。
+        String actionCellsHtml;
         if (canGenerateMapKit) {
             String mapKitHref = SqlToyGenerateMapKitTooltipLinkHandler.buildMapKitHref(sqlId, literalOffset);
             String mapKitIconUri = SqlToyGenerateMapKitTooltipLinkHandler.getMapKitIconDataUri();
-            actionsHtml += "<a href='" + mapKitHref + "' title='生成 MapKit' style='margin-right:8px;'>"
+            actionCellsHtml = "<td align='right' style='padding-right:10px;'>"
+                    + "<a href='" + mapKitHref + "' title='生成 MapKit'>"
                     + "<img src='" + mapKitIconUri + "' width='18' height='18' border='0'/>"
-                    + "</a>";
+                    + "</a></td>"
+                    + "<td align='right' width='18'>"
+                    + "<a href='" + copyHref + "' title='复制 SQL'>"
+                    + "<img src='" + copyIconUri + "' width='18' height='18' border='0'/>"
+                    + "</a></td>";
+        } else {
+            actionCellsHtml = "<td align='right'>"
+                    + "<a href='" + copyHref + "' title='复制 SQL'>"
+                    + "<img src='" + copyIconUri + "' width='18' height='18' border='0'/>"
+                    + "</a></td>";
         }
-        actionsHtml += "<a href='" + copyHref + "' title='复制 SQL'>"
-                + "<img src='" + copyIconUri + "' width='18' height='18' border='0'/>"
-                + "</a>";
         // 不把空格替换为 &nbsp;：Swing HTML 会将其解码为 \u00A0（NBSP），全选复制粘贴到 DataGrip 会出现乱码/非法字符。
         // 顶部操作栏直接放在 body 下，避免外层定宽 div 限制 width='100%' 导致图标在宽弹窗中偏移到中间。
         return "<html><body style='margin:0;'>"
                 + "<table width='100%' cellspacing='0' cellpadding='0' style='margin:0 0 4px 0;'>"
                 + "<tr>"
                 + "<td align='left' style='color:#8C9099;'>SQL 预览</td>"
-                + "<td align='right' style='white-space:nowrap;'>" + actionsHtml + "</td>"
+                + actionCellsHtml
                 + "</tr>"
                 + "</table>"
                 + "<div style='"
