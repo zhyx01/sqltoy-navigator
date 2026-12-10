@@ -37,6 +37,7 @@ public final class SqlToyXmlSqlAnnotator implements Annotator {
 
     private static final Color FUNCTION_COLOR = new Color(86, 156, 214);
     private static final Color PARAMETER_COLOR = new Color(220, 220, 120);
+    private static final Color DIRECTIVE_COLOR = new Color(197, 134, 192);
     private static final Color INCLUDE_SQL_ID_COLOR = new Color(104, 168, 113);
     private static final Color UNUSED_SQL_ID_COLOR = new Color(128, 128, 128);
 
@@ -181,6 +182,9 @@ public final class SqlToyXmlSqlAnnotator implements Annotator {
         } else if (tokenType == SqlToySqlTokenTypes.PARAMETER) {
             // SqlToy 命名参数用单独颜色突出显示，方便和普通标识符区分。
             builder.enforcedTextAttributes(createForegroundAttributes(PARAMETER_COLOR));
+        } else if (tokenType == SqlToySqlTokenTypes.DIRECTIVE) {
+            // #[...] 动态片段标记，与悬浮预览中的指令色保持一致。
+            builder.enforcedTextAttributes(createForegroundAttributes(DIRECTIVE_COLOR));
         } else {
             builder.textAttributes(attributes[0]);
         }
