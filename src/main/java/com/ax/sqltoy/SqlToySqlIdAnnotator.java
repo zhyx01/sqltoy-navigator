@@ -125,17 +125,18 @@ public final class SqlToySqlIdAnnotator implements Annotator {
         if (canGenerateMapKit) {
             String mapKitHref = SqlToyGenerateMapKitTooltipLinkHandler.buildMapKitHref(sqlId, literalOffset);
             String mapKitIconUri = SqlToyGenerateMapKitTooltipLinkHandler.getMapKitIconDataUri();
+            // IntelliJ 渲染 Base64 图片使用的 BufferedImageView#getToolTipText 读取的是 <img alt="..."> 而非 <a title="...">。
             actionCellsHtml = "<td align='right' style='padding-right:10px;'>"
-                    + "<a href='" + mapKitHref + "' title='生成 MapKit'>"
-                    + "<img src='" + mapKitIconUri + "' width='18' height='18' border='0'/>"
+                    + "<a href='" + mapKitHref + "'>"
+                    + "<img src='" + mapKitIconUri + "' alt='生成 MapKit' width='18' height='18' border='0'/>"
                     + "</a></td>"
                     + "<td align='right' width='18'>"
-                    + "<a href='" + copyHref + "' title='复制 SQL'>"
+                    + "<a href='" + copyHref + "'>"
                     + "<img src='" + copyIconUri + "' width='18' height='18' border='0'/>"
                     + "</a></td>";
         } else {
             actionCellsHtml = "<td align='right'>"
-                    + "<a href='" + copyHref + "' title='复制 SQL'>"
+                    + "<a href='" + copyHref + "'>"
                     + "<img src='" + copyIconUri + "' width='18' height='18' border='0'/>"
                     + "</a></td>";
         }
