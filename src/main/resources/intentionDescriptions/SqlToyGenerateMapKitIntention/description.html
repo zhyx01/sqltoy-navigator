@@ -1,0 +1,9 @@
+<html>
+<body>
+只要 sqlId 能悬浮出 SQL 预览，且 SQL 中声明了命名参数，即可弹窗勾选并生成
+<code>MapKit.keys(...).values(...)</code> 参数对象。若存在
+<code>&lt;cache-arg param="staffName" alias-name="staffIds"/&gt;</code>，
+会把 SQL 中的 <code>staffIds</code> 替换为实际入参 <code>staffName</code>。
+若该 sqlId 是某个方法调用的第一个参数，会同时接到第二参。
+</body>
+</html>
