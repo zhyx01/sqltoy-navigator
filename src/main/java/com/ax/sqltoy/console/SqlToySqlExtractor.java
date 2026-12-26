@@ -76,6 +76,11 @@ public final class SqlToySqlExtractor {
             Pattern.CASE_INSENSITIVE
     );
 
+    private static final Pattern SQL_ID_COMMENT = Pattern.compile(
+            "^\\s*/\\*\\s*id\\s*=\\s*[^\\s*]+\\s*\\*/\\s*",
+            Pattern.CASE_INSENSITIVE
+    );
+
     private final List<SqlToyLogFormatRule> rules;
 
     /**
@@ -110,6 +115,11 @@ public final class SqlToySqlExtractor {
      * @return 提取到的完整 SQL；无法可靠提取或无有效 SQL 时返回 {@code null}
      */
     public @Nullable String extractSql(@NotNull List<String> reportBodyLines) {
+        SqlCandidate candidate = extractCandidate(reportBodyLines);
+        return candidate == null ? null : candidate.sql();
+    }
+
+    @Nullable SqlCandidate extractCandidate(@NotNull List<String> reportBodyLines) {
         if (reportBodyLines.isEmpty()) {
             return null;
         }
@@ -121,12 +131,14 @@ public final class SqlToySqlExtractor {
         boolean currentSqlIsCount = false;
         boolean nextSqlIsCount = false;
 
-        for (String line : reportBodyLines) {
+        int firstLine = 0;
+        for (int index = 0; index < reportBodyLines.size(); index++) {
+            String line = reportBodyLines.get(index);
             String trimmed = line.trim();
 
             // 1. 报告结束标记或元信息行：立即收束当前 SQL 并清空挂起注释
             if (isReportEndLine(line) || isReportMetaLine(line)) {
-                flushCandidate(candidates, currentSqlLines, currentSqlIsCount);
+                flushCandidate(candidates, currentSqlLines, currentSqlIsCount, firstLine);
                 collectingSql = false;
                 pendingComments.clear();
                 nextSqlIsCount = false;
@@ -136,12 +148,13 @@ public final class SqlToySqlExtractor {
             // 2. 过程描述 / 旧版标签行
             SqlToyLogFormatRule.StepMatch stepMatch = parseStepLine(line);
             if (stepMatch.kind() != SqlToyLogFormatRule.StepKind.NONE) {
-                flushCandidate(candidates, currentSqlLines, currentSqlIsCount);
+                flushCandidate(candidates, currentSqlLines, currentSqlIsCount, firstLine);
                 collectingSql = false;
                 pendingComments.clear();
 
                 if (stepMatch.kind() == SqlToyLogFormatRule.StepKind.INLINE_SQL
                         && stepMatch.inlineSql() != null) {
+                    firstLine = index;
                     currentSqlLines.add(stepMatch.inlineSql());
                     collectingSql = true;
                     currentSqlIsCount = stepMatch.countStep();
@@ -156,7 +169,7 @@ public final class SqlToySqlExtractor {
 
             // 3. 明确的独立非 SQL 行（参数列表、Java 异常堆栈、异常首行）
             if (isStandaloneNonSqlLine(line) || isExceptionHeaderLine(trimmed)) {
-                flushCandidate(candidates, currentSqlLines, currentSqlIsCount);
+                flushCandidate(candidates, currentSqlLines, currentSqlIsCount, firstLine);
                 collectingSql = false;
                 pendingComments.clear();
                 nextSqlIsCount = false;
@@ -174,6 +187,13 @@ public final class SqlToySqlExtractor {
                 continue;
             }
 
+            if (pendingComments.isEmpty()) {
+                // ID 注释可能独占一行，正文与它之间也可能有空行。
+                if (trimmed.startsWith("/*") && SQL_ID_COMMENT.matcher(trimmed).matches()) {
+                    continue;
+                }
+                firstLine = index;
+            }
             // 6. SQL 前置注释（如 Oracle Hint /*+ ... */ 或 -- 业务注释）暂存，紧跟真正 SQL 时一并保留
             if (isLeadingSqlCommentLine(trimmed)) {
                 if (startsLikeSqlStatement(trimmed)) {
@@ -206,7 +226,7 @@ public final class SqlToySqlExtractor {
             }
         }
 
-        flushCandidate(candidates, currentSqlLines, currentSqlIsCount);
+        flushCandidate(candidates, currentSqlLines, currentSqlIsCount, firstLine);
         return selectBestCandidate(candidates);
     }
 
@@ -269,7 +289,8 @@ public final class SqlToySqlExtractor {
     private void flushCandidate(
             @NotNull List<SqlCandidate> candidates,
             @NotNull List<String> currentSqlLines,
-            boolean countStep
+            boolean countStep,
+            int firstLine
     ) {
         if (currentSqlLines.isEmpty()) {
             return;
@@ -277,25 +298,27 @@ public final class SqlToySqlExtractor {
         String joined = trimBlankEdgeLines(currentSqlLines);
         currentSqlLines.clear();
         if (!joined.isEmpty() && isPlausibleSql(joined)) {
-            candidates.add(new SqlCandidate(joined, countStep));
+            // 只剥离开头的 SqlToy ID 标记，保留 Hint、业务注释和 SQL 内部原文。
+            joined = SQL_ID_COMMENT.matcher(joined).replaceFirst("");
+            candidates.add(new SqlCandidate(joined, countStep, firstLine));
         }
     }
 
-    private static @Nullable String selectBestCandidate(@NotNull List<SqlCandidate> candidates) {
+    private static @Nullable SqlCandidate selectBestCandidate(@NotNull List<SqlCandidate> candidates) {
         if (candidates.isEmpty()) {
             return null;
         }
         if (candidates.size() == 1) {
-            return candidates.get(0).sql();
+            return candidates.get(0);
         }
         // 分页场景可能先输出 count SQL、再输出主分页查询 SQL，优先返回最后一条非 count 的主业务 SQL。
         for (int i = candidates.size() - 1; i >= 0; i--) {
             SqlCandidate candidate = candidates.get(i);
             if (!candidate.countStep() && !looksLikePureCountSql(candidate.sql())) {
-                return candidate.sql();
+                return candidate;
             }
         }
-        return candidates.get(candidates.size() - 1).sql();
+        return candidates.get(candidates.size() - 1);
     }
 
     private static boolean looksLikePureCountSql(@NotNull String sql) {
@@ -416,6 +439,6 @@ public final class SqlToySqlExtractor {
         return idx == 0 ? text : text.substring(idx);
     }
 
-    private record SqlCandidate(@NotNull String sql, boolean countStep) {
+    record SqlCandidate(@NotNull String sql, boolean countStep, int firstLine) {
     }
 }

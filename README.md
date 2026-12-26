@@ -1,6 +1,6 @@
 # SqlToy Navigator
 
-SqlToy Navigator（当前版本 `1.1.3`）是一款面向 SqlToy ORM 项目的 IntelliJ IDEA 插件，用于在 Java 代码里的 SqlToy `sqlId`、XML 中的 `<sql id="...">` 定义以及 `@include("sqlId")` 引用之间快速跳转与校验，并增强 XML 中 SQL 片段的编辑、悬浮高亮预览、sqlId 选取补全、MapKit 参数生成以及 IDEA 控制台 SqlToy SQL 执行报告一键复制体验。
+SqlToy Navigator（当前版本 `1.1.4`）是一款面向 SqlToy ORM 项目的 IntelliJ IDEA 插件，用于在 Java 代码里的 SqlToy `sqlId`、XML 中的 `<sql id="...">` 定义以及 `@include("sqlId")` 引用之间快速跳转与校验，并增强 XML 中 SQL 片段的编辑、悬浮高亮预览、sqlId 选取补全、MapKit 参数生成以及 IDEA 控制台中的 `sqlId` 复制与完整 SQL 一键复制体验。
 
 ## 核心功能
 
@@ -33,13 +33,14 @@ SqlToy Navigator（当前版本 `1.1.3`）是一款面向 SqlToy ORM 项目的 I
 - **同文件重复 `sqlId` 报错**：同一 XML 文件内出现大小写不敏感的重复 `<sql id="...">` 定义时，直接标注错误提示。
 - **已解析下划线标识**：能解析到 XML 定义的 Java `sqlId` 以及已解析的 `@include("sqlId")` 会显示绿色下划线提示。
 
-### 7. XML SQL 语言注入与编辑器增强
-- **SQL 语言注入**：IDEA 安装并启用 Database Tools 插件时，自动向 `<sql id="...">` 正文注入 IDEA 原生 `SQL` 语言；不可用时自动回退至插件内置轻量级 `SqlToySQL` 语言。
+### 7. XML SQL 编辑器增强
+- 本版本未注册 XML SQL 语言注入器，XML 正文的自动语言注入取决于 IDE 或其他插件的配置。
 - **轻量词法高亮与括号匹配**：内置词法分析器支持关键字、表名、表别名、列别名、函数（含 `@loop` / `@secure-loop` 等连字符宏）、`#[...]` 指令、`:param` 命名参数高亮以及括号配对。
 - **SQL 块内单词高亮**：在当前 SqlToy SQL 块内双击或选中单词时，自动忽略大小写高亮整词出现位置。
 
-### 8. 控制台 SqlToy SQL 执行报告一键复制
-- **精准行尾原生图标**：在 Run / Debug / Test 控制台输出 SqlToy 执行报告时，自动在 `/*对应sqlId: xxx`（兼容 SqlToy 6.x `/*|对应sqlId: xxx`）所在行末尾紧跟文本展示原生小型复制图标（不修改日志文本、不占最右侧、不影响现有日志颜色与跳转），悬停提示「复制完整 SQL 到剪贴板」，适配明暗主题。
+### 8. 控制台 `sqlId` 与完整 SQL 双入口一键复制
+- **行尾复制纯 `sqlId`**：在 Run / Debug / Test 控制台识别到 `/*对应sqlId: xxx`（兼容 SqlToy 6.x `/*|对应sqlId: xxx`）时，自动在行尾紧跟文本展示原生小型复制图标（不修改日志文本、不影响现有日志颜色与超链接），点击一键复制纯 `sqlId`，悬停提示「复制 sqlId 到剪贴板」。
+- **SQL 正文前复制完整 SQL**：单次执行报告完成后，在 SQL 正文首行前挂载内联复制图标（例如 `模拟入参后sql:/* id=… */ SELECT …` 中位于 ID 注释与 `SELECT` 之间），点击一键复制去掉开头 ID 注释的完整 SQL，保留 SQL Hint、业务注释和换行，悬停提示「复制 完整 SQL 到剪贴板」，适配明暗主题。
 - **完整 SQL 精准提取**：以单次执行报告为单位收集正文至结束标记（`/*----完成执行报告输出----*/` 等变体），保留已替换参数的原始多行/超长 SQL 格式与前置 SQL 注释（如 Oracle `/*+ ... */` Hint），严格排除过程提示、参数列表（`p[0]=...`）、分页统计、耗时汇总与异常堆栈；`findPage` 同时存在 count 与主查询时优先复制主业务 SQL。
 - **多版本与多线程并发安全**：纯控制台日志解析，不依赖 SqlToy 运行时 API，兼容 SqlToy 3.x / 4.x / 5.x / 6.x 及 Oracle / MySQL / PostgreSQL / GaussDB / Vastbase / H2 等方言；按单次报告独立绑定且支持带线程名（Spring Boot 2/3、Logback、Log4j2）并发日志隔离，无线程标识发生不可靠重叠时自动安全降级，不复制错误 SQL；控制台清空与环形缓冲区裁切时自动清理与同步锚点。
 
@@ -134,6 +135,10 @@ src/main/java/com/ax/sqltoy/
     SqlToyCopyInlayRenderer.java
     SqlToyConsoleSqlCopyListener.java
 
+src/test/java/com/ax/sqltoy/
+    SqlToyEditorRegressionTest.java
+    SqlToySqlIdIntentionTest.java
+
 src/test/java/com/ax/sqltoy/console/
     SqlToySqlExtractorTest.java
     SqlToyReportSessionTrackerTest.java
@@ -205,17 +210,17 @@ src/main/resources/
 - `SqlToySqlParserDefinition`：提供 `SqlToySQL` 的最小解析定义（只消费 token，不构建完整 SQL AST）。
 - `SqlToySqlSyntaxHighlighter` / `SqlToySqlSyntaxHighlighterFactory`：将 SQL token 映射到编辑器颜色属性。
 - `SqlToySqlBraceMatcher`：提供圆括号、方括号和大括号的配对支持。
-- `SqlToyXmlSqlLanguageInjector`：向 XML `<sql id="...">` 正文注入 IDEA 原生 `SQL` 语言或回退至 `SqlToySQL`。
+- `SqlToyXmlSqlLanguageInjector`：保留 XML SQL 语言注入实现，当前未在 `plugin.xml` 注册。
 - `SqlToyXmlSqlTextRanges`：计算 XML `<sql>` 节点的 SQL 正文范围（排除外围空白及 `<![CDATA[...]]>` 包裹）。
 - `SqlToySqlWordOccurrenceHighlighter`：监听编辑器选区与光标变化，在当前 SQL 块内忽略大小写高亮选中词的整词出现位置。
 
 ### 控制台 SqlToy SQL 日志一键复制
 - `SqlToyConsoleLogLine`：解析控制台单行日志，安全剥离常见 Spring Boot 2/3、Logback、Log4j2 前缀并提取线程标识，保留纯 SQL 行原始缩进。
 - `SqlToyLogFormatRule` / `StandardSqlToyLogFormatRule` / `LegacySqlToyLogFormatRule`：可扩展的多版本 SqlToy 报告格式识别规则链（支持 4.x/5.x `/*对应sqlId:`、6.x `/*|对应sqlId:` 及旧版格式，严格排除 `执行sqlId:`）。
-- `SqlToySqlExtractor`：从单次报告正文中精确提取真正执行的完整 SQL，过滤过程描述、参数列表与堆栈，支持多方言、超长 SQL 及分页主 SQL 优选，并进行语法特征核验。
-- `SqlToyReportSessionTracker`：以单次执行报告为单位管理流式会话与行尾锚点，支持带线程名并发交错路由与无线程重叠安全降级。
-- `SqlToyCopyInlayRenderer`：使用 IntelliJ 原生 `AllIcons.Actions.Copy` 渲染紧跟 `sqlId` 行尾的紧凑复制图标，适配明暗主题与悬停反馈。
-- `SqlToyConsoleSqlCopyListener`：监听 `EditorKind.CONSOLE` 控制台编辑器的文档变更、环形缓冲区裁切、清空与鼠标事件，负责挂载行尾图标、展示原生 Tooltip 及调用 `CopyPasteManager` 写入剪贴板。
+- `SqlToySqlExtractor`：从单次报告正文中精确提取真正执行的完整 SQL（剥离开头 `/* id=... */` 注释并保留 Hint、业务注释与换行），过滤过程描述、参数列表与堆栈，支持多方言、超长 SQL 及分页主 SQL 优选，并进行语法特征核验。
+- `SqlToyReportSessionTracker`：以单次执行报告为单位管理流式会话、行尾锚点与 SQL 首行物理行距，支持带线程名并发交错路由与无线程重叠安全降级。
+- `SqlToyCopyInlayRenderer`：使用 IntelliJ 原生 `AllIcons.Actions.Copy` 渲染 `sqlId` 行尾和 SQL 正文前的紧凑复制图标，适配明暗主题与悬停反馈。
+- `SqlToyConsoleSqlCopyListener`：监听 `EditorKind.CONSOLE` 控制台编辑器的文档变更、环形缓冲区裁切、清空与鼠标事件，负责挂载 `sqlId` 行尾和 SQL 正文前的双复制图标、展示原生 Tooltip 及调用 `CopyPasteManager` 写入剪贴板。
 
 ## 匹配规则与可自定义入口
 
@@ -242,7 +247,7 @@ src/main/resources/
 ./gradlew runIde
 ```
 
-执行单元测试与控制台集成测试（Windows 使用 `gradlew.bat test`）：
+执行单元测试、编辑器回归测试和控制台集成测试（Windows 使用 `gradlew.bat test`）：
 
 ```bash
 ./gradlew test
@@ -254,31 +259,31 @@ src/main/resources/
 ./gradlew buildPlugin
 ```
 
-## 安装与升级（v1.1.3）
+## 安装与升级（v1.1.4）
 
 构建产物位于：
 
 ```text
-build/distributions/sqltoy-navigator-1.1.3.zip
+build/distributions/sqltoy-navigator-1.1.4.zip
 ```
 
-在 IntelliJ IDEA 中安装或从旧版本（如 `1.1.2`）升级：
+在 IntelliJ IDEA 中安装或从旧版本（如 `1.1.3`）升级：
 
 1. 打开 `Settings -> Plugins`（macOS：`Settings / Preferences -> Plugins`）。
 2. 点击右上角齿轮图标（Gear Icon）-> 选择 `Install Plugin from Disk...`。
-3. 选择 `build/distributions/sqltoy-navigator-1.1.3.zip` 并确认。
+3. 选择 `build/distributions/sqltoy-navigator-1.1.4.zip` 并确认。
 4. 按提示重启 IntelliJ IDEA 完成安装或覆盖升级（原配置与 Inspections 级别保持兼容）。
 
 ## 发布流程
 
-仓库根目录提供发布脚本 `release.sh`（macOS/Linux）与 `release.bat`（Windows），用于在工作区干净且 `origin/develop` 已合入最新改动后，自动合并至 `master`、创建 `v1.1.3` Tag 及 `release/v1.1.3` 分支：
+仓库根目录提供发布脚本 `release.sh`（macOS/Linux）与 `release.bat`（Windows），用于在工作区干净且 `origin/develop` 已合入最新改动后，自动合并至 `master`、创建 `v1.1.4` Tag 及 `release/v1.1.4` 分支：
 
 ```bash
 # Windows
-release.bat 1.1.3
+release.bat 1.1.4
 
 # macOS / Linux
-sh release.sh 1.1.3
+sh release.sh 1.1.4
 ```
 
 ## 后续扩展

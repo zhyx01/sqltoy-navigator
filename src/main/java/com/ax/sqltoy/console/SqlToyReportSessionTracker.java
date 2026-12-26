@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -39,6 +40,8 @@ public final class SqlToyReportSessionTracker<A> {
      */
     static final int MAX_ACTIVE_SESSIONS = 64;
 
+    // 控制台的物理行序号，包含穿插的其他线程日志。只使用相对行距，头部裁切不影响定位。
+    private int lineNumber;
     private final SqlToySqlExtractor extractor;
     private final Consumer<CompletedReport<A>> onReportCompleted;
     private final Consumer<A> onAnchorDiscarded;
@@ -66,12 +69,13 @@ public final class SqlToyReportSessionTracker<A> {
     /**
      * 单次已完成并成功提取出完整 SQL 的执行报告结果。
      *
-     * @param sqlId  对应的 sqlId
-     * @param sql    提取出的完整 SQL
-     * @param anchor 绑定到 {@code /*对应sqlId:} 所在行尾的锚点
-     * @param <A>    锚点类型
+     * @param sqlId        对应的 sqlId
+     * @param sql          提取出的完整 SQL
+     * @param anchor       绑定到 {@code /*对应sqlId:} 所在行尾的锚点
+     * @param sqlLineDelta SQL 首行与 sqlId 行在控制台中的物理行距
+     * @param <A>          锚点类型
      */
-    public record CompletedReport<A>(@NotNull String sqlId, @NotNull String sql, @NotNull A anchor) {
+    public record CompletedReport<A>(@NotNull String sqlId, @NotNull String sql, @NotNull A anchor, int sqlLineDelta) {
     }
 
     /**
@@ -98,6 +102,11 @@ public final class SqlToyReportSessionTracker<A> {
      * @param anchor  若该行恰好为 {@code /*对应sqlId:} 起点行，用于绑定的锚点工厂
      */
     public void onLine(@NotNull String rawLine, @NotNull java.util.function.Supplier<A> anchor) {
+        onLine(rawLine, id -> anchor.get());
+    }
+
+    void onLine(@NotNull String rawLine, @NotNull Function<String, A> anchor) {
+        lineNumber++;
         SqlToyConsoleLogLine parsed = SqlToyConsoleLogLine.parse(rawLine);
         String content = parsed.getContent();
         String threadKey = parsed.getThreadKey();
@@ -105,7 +114,7 @@ public final class SqlToyReportSessionTracker<A> {
         // 1. 优先识别 /*对应sqlId: xxx 起点行
         String matchedSqlId = matchSqlIdLine(content);
         if (matchedSqlId != null) {
-            handleSqlIdLine(matchedSqlId, threadKey, parsed.hasLoggerPrefix(), anchor.get());
+            handleSqlIdLine(matchedSqlId, threadKey, parsed.hasLoggerPrefix(), anchor.apply(matchedSqlId));
             return;
         }
 
@@ -184,7 +193,7 @@ public final class SqlToyReportSessionTracker<A> {
                 finalizeLegacyOrDiscard(existing);
             }
             evictOldestThreadedSessionIfFull();
-            threadedSessions.put(threadKey, new ActiveSession<>(sqlId, anchor));
+            threadedSessions.put(threadKey, new ActiveSession<>(sqlId, anchor, lineNumber));
             lastAttributedThreadKey = threadKey;
             return;
         }
@@ -195,7 +204,7 @@ public final class SqlToyReportSessionTracker<A> {
         if (!hasLoggerPrefix && lastAttributedThreadKey != null && !threadedSessions.containsKey(lastAttributedThreadKey)
                 && unthreadedSession == null && unthreadedOverlapDepth == 0) {
             evictOldestThreadedSessionIfFull();
-            threadedSessions.put(lastAttributedThreadKey, new ActiveSession<>(sqlId, anchor));
+            threadedSessions.put(lastAttributedThreadKey, new ActiveSession<>(sqlId, anchor, lineNumber));
             return;
         }
 
@@ -213,7 +222,7 @@ public final class SqlToyReportSessionTracker<A> {
             if (unthreadedSession.sawClosingStep) {
                 // 旧版无结束分隔线但已看到明确耗时/总时长收尾行，按顺序闭合旧报告
                 finalizeSession(unthreadedSession);
-                unthreadedSession = new ActiveSession<>(sqlId, anchor);
+                unthreadedSession = new ActiveSession<>(sqlId, anchor, lineNumber);
             } else {
                 // 前一份报告尚未收尾就出现第二份无线程 /*对应sqlId:，判定为不可靠并发交错 -> 全部安全降级隔离
                 onAnchorDiscarded.accept(unthreadedSession.anchor);
@@ -224,7 +233,7 @@ public final class SqlToyReportSessionTracker<A> {
             return;
         }
 
-        unthreadedSession = new ActiveSession<>(sqlId, anchor);
+        unthreadedSession = new ActiveSession<>(sqlId, anchor, lineNumber);
     }
 
     private void handleNewReportHeader(@Nullable String threadKey, boolean hasLoggerPrefix) {
@@ -363,6 +372,7 @@ public final class SqlToyReportSessionTracker<A> {
         }
 
         session.lines.add(content);
+        session.lineDeltas.add(lineNumber - session.idLine);
         if (isClosingStepLine(content)) {
             session.sawClosingStep = true;
         }
@@ -377,9 +387,14 @@ public final class SqlToyReportSessionTracker<A> {
     }
 
     private void finalizeSession(@NotNull ActiveSession<A> session) {
-        String extractedSql = extractor.extractSql(session.lines);
-        if (extractedSql != null && !extractedSql.isBlank()) {
-            onReportCompleted.accept(new CompletedReport<>(session.sqlId, extractedSql, session.anchor));
+        SqlToySqlExtractor.SqlCandidate candidate = extractor.extractCandidate(session.lines);
+        if (candidate != null && !candidate.sql().isBlank()) {
+            onReportCompleted.accept(new CompletedReport<>(
+                    session.sqlId,
+                    candidate.sql(),
+                    session.anchor,
+                    session.lineDeltas.get(candidate.firstLine())
+            ));
         } else {
             onAnchorDiscarded.accept(session.anchor);
         }
@@ -452,12 +467,15 @@ public final class SqlToyReportSessionTracker<A> {
     private static final class ActiveSession<A> {
         private final String sqlId;
         private final A anchor;
+        private final int idLine;
+        private final List<Integer> lineDeltas = new ArrayList<>();
         private final List<String> lines = new ArrayList<>();
         private boolean sawClosingStep;
 
-        private ActiveSession(@NotNull String sqlId, @NotNull A anchor) {
+        private ActiveSession(@NotNull String sqlId, @NotNull A anchor, int idLine) {
             this.sqlId = sqlId;
             this.anchor = anchor;
+            this.idLine = idLine;
         }
     }
 }

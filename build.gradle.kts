@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.ax.sqltoy"
-version = "1.1.3"
+version = "1.1.4"
 
 dependencies {
     intellijPlatform {
@@ -37,17 +37,13 @@ intellijPlatform {
         }
 
         changeNotes = """
-            Change version 1.1.3 :
-                1. Added one-click full SQL copy icon at the end of the `/*对应sqlId:` / `/*|对应sqlId:` line in IDEA Run/Debug/Test console SqlToy execution reports, with multi-version (3.x-6.x) & multi-dialect extraction, findPage main SQL selection, thread-aware concurrent isolation, and light/dark theme support.
-                2. Added SQL syntax highlighting to the Java sqlId hover preview tooltip (keywords, :param, @loop/@secure-loop macros, #[...] directives).
-                3. Added MapKit parameter generation via Alt+Enter and a tooltip header icon button, with interactive parameter selection, <cache-arg> alias-name -> param mapping, JDK 8+ compatible Map<String, Object> declaration, and safe second-argument wiring.
-                4. Added Ctrl+Space sqlId completion (including empty strings) and Alt+Enter searchable sqlId picker on DAO first arguments and variables/parameters named with SqlId.
-
-
-                1. 新增 IDEA 控制台（Run/Debug/Test）SqlToy SQL 执行报告一键复制功能：在 `/*对应sqlId:` / `/*|对应sqlId:` 行尾显示原生小型复制图标，精准提取当次执行完整 SQL（排除过程提示、参数与耗时，分页场景优先主查询 SQL），兼容 SqlToy 3.x-6.x、多方言、多线程并发隔离与明暗主题
-                2. Java sqlId 悬浮 SQL 预览新增语法高亮（支持关键字、:param、@loop/@secure-loop 宏、#[...] 动态片段）
-                3. 新增 MapKit 参数生成功能（支持 Alt+Enter 与悬浮预览右上角图标入口），支持弹窗选参、cache-arg 别名替换、JDK 8+ 兼容的 Map<String, Object> 声明及安全接入方法第二参
-                4. DAO 首参及变量/形参名含 SqlId 的字符串字面量支持 Ctrl+Space 补全（含空串）与 Alt+Enter「选择 SqlToy sqlId…」可搜索弹窗选取
+            <b>1.1.4</b>
+            <ul>
+                <li>控制台分离 sqlId 与完整 SQL 一键复制：点击 <code>对应sqlId</code> 行尾图标复制纯 ID，点击 SQL 正文前图标复制去掉开头 ID 注释的完整 SQL（保留 SQL 提示与换行，分页优先复制主查询）。</li>
+                <li>替换过时的 IntelliJ Platform API，修复悬浮预览触发 MapKit 生成时的线程与写入异常，并按控制台生命周期释放文档监听器。</li>
+                <li>Split console copy actions into two icons: copy the plain sqlId at the end of the <code>对应sqlId</code> line, and copy the executed SQL from the icon before the SQL body (stripping the leading ID comment while preserving SQL hints, line breaks, and main-query preference for paged queries).</li>
+                <li>Replaced deprecated IntelliJ Platform APIs, fixed threading and write-action issues when generating MapKit from hover tooltips, and scoped console document listeners to editor lifecycle.</li>
+            </ul>
         """.trimIndent()
     }
 }
