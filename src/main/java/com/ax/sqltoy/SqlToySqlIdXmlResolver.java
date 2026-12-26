@@ -55,13 +55,16 @@ final class SqlToySqlIdXmlResolver {
      */
     private static final Pattern INDEXABLE_WORD_PATTERN = Pattern.compile("[A-Za-z0-9_]+");
 
+    static final String MYSQL_PREFIX = "mysql_";
+
     /**
-     * 数据库方言 SQL id 前缀。Oracle 使用无前缀 id，其它数据库使用固定前缀。
+     * 数据库方言 SQL id 前缀。Oracle 使用无前缀 id，预览和 MapKit 按候选顺序取首个匹配项。
      */
     private static final List<String> DIALECT_SQL_ID_PREFIXES = List.of(
             "gaussdb_",
             "postgresql_",
-            "vastbase_"
+            "vastbase_",
+            MYSQL_PREFIX
     );
 
     /**
@@ -144,6 +147,10 @@ final class SqlToySqlIdXmlResolver {
      */
     static List<String> getDialectSqlIdCandidates(@NotNull String sqlId) {
         String baseSqlId = removeDialectPrefix(sqlId);
+        // 只有方言前缀时没有可匹配的基础 id，避免按空串扫描整个项目或跨纯前缀误匹配。
+        if (baseSqlId.isEmpty()) {
+            return List.of(sqlId);
+        }
         List<String> candidates = new ArrayList<>();
         addCandidateSqlId(candidates, sqlId);
         addCandidateSqlId(candidates, baseSqlId);

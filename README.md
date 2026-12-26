@@ -15,7 +15,8 @@ SqlToy Navigator（当前版本 `1.1.4`）是一款面向 SqlToy ORM 项目的 I
 - **被 include 反向跳转**：被其他 XML SQL 通过 `@include` 引用的 `<sql id="...">` 会展示 Gutter 跳转图标，可反向跳回所有 `@include` 使用处。
 
 ### 3. 多数据源方言等价匹配
-- 支持在无前缀（Oracle）与 `gaussdb_`、`postgresql_`、`vastbase_` 前缀之间进行方言等价匹配（例如 Java 中引用 `"view_user_list"` 时，可匹配 XML 中的 `view_user_list`、`gaussdb_view_user_list`、`postgresql_view_user_list`、`vastbase_view_user_list`，反之亦然）。
+- 支持无前缀（Oracle）与 `gaussdb_`、`postgresql_`、`vastbase_`、`mysql_` 的双向等价匹配。Java 引用 `"order_list"` 时，可跳转到 `mysql_order_list`；从 MySQL XML 定义也可查找 Java 中的无前缀引用。
+- 导航可显示多个目标。悬浮预览、复制和 MapKit 优先使用精确匹配的定义，再按无前缀、GaussDB、PostgreSQL、Vastbase、MySQL 的顺序取首个匹配项。`@include` 仍按完整 ID 精确匹配。插件只解析源码，不切换运行时数据源。
 
 ### 4. SQL 悬浮预览、语法高亮与一键复制
 - **悬浮 SQL 预览与语法高亮**：鼠标悬停在已解析的 Java `sqlId` 字符串上时，弹窗展示对应的 XML SQL 文本（自动剥离外层空白、`<![CDATA[...]]>` 包裹及公共缩进），并对关键字、`:param` 命名参数、`@loop` / `@secure-loop` 等宏与 `#[...]` 动态片段进行明暗主题适配的语法高亮。
@@ -36,6 +37,7 @@ SqlToy Navigator（当前版本 `1.1.4`）是一款面向 SqlToy ORM 项目的 I
 ### 7. XML SQL 编辑器增强
 - 本版本未注册 XML SQL 语言注入器，XML 正文的自动语言注入取决于 IDE 或其他插件的配置。
 - **轻量词法高亮与括号匹配**：内置词法分析器支持关键字、表名、表别名、列别名、函数（含 `@loop` / `@secure-loop` 等连字符宏）、`#[...]` 指令、`:param` 命名参数高亮以及括号配对。
+- **MySQL 编辑**：实际匹配的 XML 定义以 `mysql_` 开头时，XML 高亮、悬浮预览和 MapKit 按 MySQL 常用语法识别反引号标识符、反斜杠转义、`#` 行注释和 `#[...]` 动态片段。支持 `INSERT IGNORE`、`ON DUPLICATE KEY UPDATE`、`REPLACE INTO`、`LIMIT ... OFFSET ...` 等写法。反引号、普通注释和字符串中的 `:name` 不计入参数。
 - **SQL 块内单词高亮**：在当前 SqlToy SQL 块内双击或选中单词时，自动忽略大小写高亮整词出现位置。
 
 ### 8. 控制台 `sqlId` 与完整 SQL 双入口一键复制
@@ -137,6 +139,7 @@ src/main/java/com/ax/sqltoy/
 
 src/test/java/com/ax/sqltoy/
     SqlToyEditorRegressionTest.java
+    SqlToyMySqlLexerTest.java
     SqlToySqlIdIntentionTest.java
 
 src/test/java/com/ax/sqltoy/console/
@@ -231,7 +234,7 @@ src/main/resources/
   }
   ```
 - **高置信 DAO 方法首参集合**：`SqlToyJavaSqlIdResolver#SQL_ID_FIRST_ARGUMENT_METHOD_NAMES` 当前包含 `find`、`findOne`、`findByMap`、`getSingleValue`（同时决定常量首参跳转与 `SqlToyUnresolvedSqlId` 报错范围）。
-- **多数据源方言前缀**：`SqlToySqlIdXmlResolver#DIALECT_SQL_ID_PREFIXES` 当前包含 `gaussdb_`、`postgresql_`、`vastbase_`（与无前缀 Oracle 写法互为等价）。
+- **多数据源方言前缀**：`SqlToySqlIdXmlResolver#DIALECT_SQL_ID_PREFIXES` 当前包含 `gaussdb_`、`postgresql_`、`vastbase_`、`mysql_`（与无前缀 Oracle 写法互为等价）。
 
 ## 本地运行、测试与构建
 

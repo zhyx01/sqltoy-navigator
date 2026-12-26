@@ -39,6 +39,10 @@ final class SqlToySqlLexer extends LexerBase {
             "CAST", "COUNT", "MAX", "MIN", "SUM"
     );
 
+    private static final Set<String> MYSQL_KEYWORDS = Set.of(
+            "DUPLICATE", "IGNORE", "KEY", "REPLACE", "SEPARATOR"
+    );
+
     /**
      * 其后下一个标识符通常是表名的关键字。
      */
@@ -54,6 +58,7 @@ final class SqlToySqlLexer extends LexerBase {
             "UNION", "EXCEPT", "INTERSECT", "RETURNING"
     );
 
+    private final boolean mysql;
     private CharSequence buffer = "";
     private int startOffset;
     private int endOffset;
@@ -65,9 +70,19 @@ final class SqlToySqlLexer extends LexerBase {
     private boolean expectingTableAlias;
     private boolean tableContextActive;
     private boolean justReadTableName;
+    private boolean afterMySqlKey;
     private int parenthesisDepth;
     private final Deque<Integer> derivedTableParenthesisDepths = new ArrayDeque<>();
     private final Deque<TableContextState> tableContextStates = new ArrayDeque<>();
+
+    SqlToySqlLexer() {
+        this(null);
+    }
+
+    // 只依据实际 XML 定义开启方言规则，避免影响其他方言的 # 操作符和字符串。
+    SqlToySqlLexer(@Nullable String definitionId) {
+        mysql = definitionId != null && definitionId.startsWith(SqlToySqlIdXmlResolver.MYSQL_PREFIX);
+    }
 
     /**
      * 开始词法分析一个新的 SQL 片段。
@@ -94,6 +109,7 @@ final class SqlToySqlLexer extends LexerBase {
         this.expectingTableAlias = false;
         this.tableContextActive = false;
         this.justReadTableName = false;
+        this.afterMySqlKey = false;
         this.parenthesisDepth = 0;
         this.derivedTableParenthesisDepths.clear();
         this.tableContextStates.clear();
@@ -213,7 +229,13 @@ final class SqlToySqlLexer extends LexerBase {
             return;
         }
 
-        if (current == '-' && hasNext('-')) {
+        if (mysql && current == '#') {
+            tokenEnd = scanLineComment(tokenStart + 1);
+            tokenType = SqlToySqlTokenTypes.LINE_COMMENT;
+            return;
+        }
+
+        if (current == '-' && isDashComment(tokenStart)) {
             tokenEnd = scanLineComment(tokenStart + 2);
             tokenType = SqlToySqlTokenTypes.LINE_COMMENT;
             return;
@@ -237,22 +259,23 @@ final class SqlToySqlLexer extends LexerBase {
             return;
         }
 
-        if (isIdentifierStart(current)) {
-            tokenEnd = scanIdentifier(tokenStart);
-            String identifier = getTokenText(tokenStart, tokenEnd);
-            boolean keyword = KEYWORDS.contains(identifier);
+        boolean quotedIdentifier = mysql && current == '`';
+        if (quotedIdentifier || isIdentifierStart(current)) {
+            tokenEnd = quotedIdentifier ? scanQuoted(tokenStart, current) : scanIdentifier(tokenStart);
+            String identifier = quotedIdentifier ? "" : getTokenText(tokenStart, tokenEnd);
+            boolean keyword = isKeyword(identifier);
 
             // 先检查上下文标记，再进行通用关键字/标识符分类。
             if (expectingTableAlias && !keyword) {
                 tokenType = SqlToySqlTokenTypes.TABLE_ALIAS;
             } else if (expectingAlias && !keyword) {
                 tokenType = SqlToySqlTokenTypes.ALIAS;
-            } else if (expectingTableName) {
+            } else if (expectingTableName && !isMySqlTableModifier(identifier)) {
                 tokenType = SqlToySqlTokenTypes.TABLE;
             } else if (!keyword && isQualifierBeforeDot(tokenEnd)) {
                 // 在 alias.column 里，点号前的标识符按表别名高亮。
                 tokenType = SqlToySqlTokenTypes.TABLE_ALIAS;
-            } else if (isFunctionName(identifier, tokenEnd)) {
+            } else if (!quotedIdentifier && isFunctionName(identifier, tokenEnd)) {
                 tokenType = SqlToySqlTokenTypes.FUNCTION;
             } else if (keyword) {
                 tokenType = SqlToySqlTokenTypes.KEYWORD;
@@ -345,10 +368,19 @@ final class SqlToySqlLexer extends LexerBase {
         return offset;
     }
 
+    // MySQL 的双减号后需有空白或控制字符，否则可能是减去负数。
+    private boolean isDashComment(int offset) {
+        if (offset + 1 >= endOffset || buffer.charAt(offset + 1) != '-') {
+            return false;
+        }
+        return !mysql || offset + 2 == endOffset || Character.isWhitespace(buffer.charAt(offset + 2))
+                || Character.isISOControl(buffer.charAt(offset + 2));
+    }
+
     /**
      * 扫描 SQL 行注释。
      *
-     * @param offset '--' 之后的第一个偏移量
+     * @param offset 注释起始标记后的第一个偏移量
      * @return 行注释结束偏移量
      */
     private int scanLineComment(int offset) {
@@ -389,6 +421,10 @@ final class SqlToySqlLexer extends LexerBase {
         offset++;
         while (offset < endOffset) {
             char c = buffer.charAt(offset);
+            if (mysql && quote != '`' && c == '\\' && offset + 1 < endOffset) {
+                offset += 2;
+                continue;
+            }
             if (c == quote) {
                 if (offset + 1 < endOffset && buffer.charAt(offset + 1) == quote) {
                     offset += 2;
@@ -435,15 +471,12 @@ final class SqlToySqlLexer extends LexerBase {
         return offset;
     }
 
-    /**
-     * 检查文本范围是否为已知 SQL 关键字。
-     *
-     * @param start 范围起始偏移量
-     * @param end 范围结束偏移量
-     * @return 范围内容是关键字时返回 true
-     */
-    private boolean isKeyword(int start, int end) {
-        return KEYWORDS.contains(buffer.subSequence(start, end).toString().toUpperCase());
+    private boolean isKeyword(@NotNull String identifier) {
+        return KEYWORDS.contains(identifier) || (mysql && MYSQL_KEYWORDS.contains(identifier));
+    }
+
+    private boolean isMySqlTableModifier(@NotNull String identifier) {
+        return mysql && "IGNORE".equals(identifier);
     }
 
     /**
@@ -457,8 +490,11 @@ final class SqlToySqlLexer extends LexerBase {
             return;
         }
 
+        boolean previousWasKey = afterMySqlKey;
+        afterMySqlKey = false;
         if (tokenType == SqlToySqlTokenTypes.KEYWORD) {
             String keyword = getTokenText(tokenStart, tokenEnd);
+            afterMySqlKey = mysql && "KEY".equals(keyword);
             // AS 会根据上下文引入查询结果别名或表别名。
             if ("AS".equals(keyword)) {
                 boolean tableAliasContext = expectingTableAlias || justReadTableName;
@@ -466,8 +502,13 @@ final class SqlToySqlLexer extends LexerBase {
                 expectingTableAlias = tableAliasContext;
                 expectingTableName = false;
                 justReadTableName = false;
-            } else if (TABLE_INTRODUCERS.contains(keyword)) {
-                // FROM/JOIN/UPDATE/INTO 后的下一个标识符优先按表名处理。
+            } else if (isMySqlTableModifier(keyword) && expectingTableName) {
+                // UPDATE IGNORE <table> 中 IGNORE 只是表前修饰词，保留紧随其后的表名期待。
+                expectingAlias = false;
+                expectingTableAlias = false;
+                justReadTableName = false;
+            } else if (TABLE_INTRODUCERS.contains(keyword) && !(previousWasKey && "UPDATE".equals(keyword))) {
+                // FROM/JOIN/UPDATE/INTO 后通常是表名，但 ON DUPLICATE KEY UPDATE 后是列赋值。
                 expectingAlias = false;
                 expectingTableAlias = false;
                 expectingTableName = true;
@@ -661,8 +702,8 @@ final class SqlToySqlLexer extends LexerBase {
      * @return 标识符后跟左括号时返回 true
      */
     private boolean isFunctionName(@NotNull String identifier, int identifierEnd) {
-        if (KEYWORDS.contains(identifier) && !FUNCTION_KEYWORDS.contains(identifier)) {
-            // 大多数关键字即使后面跟左括号，也不按函数名高亮。
+        if (isKeyword(identifier) && !FUNCTION_KEYWORDS.contains(identifier) && !"REPLACE".equals(identifier)) {
+            // REPLACE INTO 是写入语句，REPLACE(...) 是字符串函数。
             return false;
         }
 
@@ -713,6 +754,11 @@ final class SqlToySqlLexer extends LexerBase {
      */
     private int scanOperator(int offset) {
         while (offset < endOffset && isOperator(buffer.charAt(offset))) {
+            if (mysql && offset > tokenStart && offset + 1 < endOffset
+                    && ((buffer.charAt(offset) == '-' && isDashComment(offset))
+                    || (buffer.charAt(offset) == '/' && buffer.charAt(offset + 1) == '*'))) {
+                break;
+            }
             offset++;
         }
         return offset;

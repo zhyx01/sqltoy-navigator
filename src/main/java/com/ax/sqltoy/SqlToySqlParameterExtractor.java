@@ -3,6 +3,7 @@ package com.ax.sqltoy;
 import com.intellij.lexer.Lexer;
 import com.intellij.psi.tree.IElementType;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -39,12 +40,16 @@ final class SqlToySqlParameterExtractor {
      * @return 保序去重后的参数名列表
      */
     static @NotNull List<String> extractParameterNames(@NotNull String sqlText) {
+        return extractParameterNames(sqlText, null);
+    }
+
+    static @NotNull List<String> extractParameterNames(@NotNull String sqlText, @Nullable String definitionId) {
         if (sqlText.isEmpty()) {
             return List.of();
         }
 
         Set<String> unique = new LinkedHashSet<>();
-        Lexer lexer = new SqlToySqlLexer();
+        Lexer lexer = new SqlToySqlLexer(definitionId);
         lexer.start(sqlText, 0, sqlText.length(), 0);
 
         while (Objects.nonNull(lexer.getTokenType())) {
@@ -73,7 +78,15 @@ final class SqlToySqlParameterExtractor {
             @NotNull String sqlText,
             @NotNull Map<String, String> aliasToParam
     ) {
-        return applyCacheArgAliases(extractParameterNames(sqlText), aliasToParam);
+        return extractMapKitParameterNames(sqlText, aliasToParam, null);
+    }
+
+    static @NotNull List<String> extractMapKitParameterNames(
+            @NotNull String sqlText,
+            @NotNull Map<String, String> aliasToParam,
+            @Nullable String definitionId
+    ) {
+        return applyCacheArgAliases(extractParameterNames(sqlText, definitionId), aliasToParam);
     }
 
     /**

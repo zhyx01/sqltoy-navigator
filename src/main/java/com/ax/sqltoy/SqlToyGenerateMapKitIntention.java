@@ -87,12 +87,15 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
      * SQL 预览已经能出现时，是否还能生成参数对象：SQL 声明了命名参数，且字面量位于方法体内。
      *
      * @param literal sqlId 字面量
-     * @param sqlText 预览用的 SQL 纯文本
+     * @param target  实际命中的 XML 定义目标（用于按定义方言提取命名参数）
      * @return 可以生成时返回 true
      */
-    static boolean canGenerate(@NotNull PsiLiteralExpression literal, @NotNull String sqlText) {
+    static boolean canGenerate(
+            @NotNull PsiLiteralExpression literal,
+            @NotNull SqlToySqlIdXmlResolver.SqlIdTarget target
+    ) {
         return Objects.nonNull(findInsertAnchor(literal))
-                && !SqlToySqlParameterExtractor.extractParameterNames(sqlText).isEmpty();
+                && !SqlToySqlParameterExtractor.extractParameterNames(target.sqlText(), target.sqlId()).isEmpty();
     }
 
     /**
@@ -197,7 +200,8 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
         // cache-arg：SQL 用 alias-name（如 :staffIds），MapKit 入参用 param（如 staffName）。
         List<String> parameterNames = SqlToySqlParameterExtractor.extractMapKitParameterNames(
                 target.sqlText(),
-                cacheArgAliases
+                cacheArgAliases,
+                target.sqlId()
         );
         if (parameterNames.isEmpty()) {
             return null;

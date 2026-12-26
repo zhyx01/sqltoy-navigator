@@ -1,5 +1,6 @@
 package com.ax.sqltoy;
 
+import com.intellij.codeInsight.daemon.RelatedItemLineMarkerInfo;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.psi.PsiLiteralExpression;
@@ -8,6 +9,7 @@ import com.intellij.psi.xml.XmlFile;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 
 import java.awt.datatransfer.DataFlavor;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -19,6 +21,7 @@ public class SqlToyEditorRegressionTest extends BasePlatformTestCase {
     public void testJavaReferenceAndReverseNavigationAcrossDialects() {
         myFixture.addFileToProject("queries.sql.xml", """
                 <sqltoy>
+                    <sql id="mysql_order_list">select 5</sql>
                     <sql id="order_list">select 1</sql>
                     <sql id="postgresql_order_list">select 2</sql>
                     <sql id="gaussdb_order_list">select 3</sql>
@@ -31,10 +34,132 @@ public class SqlToyEditorRegressionTest extends BasePlatformTestCase {
         var targets = Arrays.stream(reference.multiResolve(false))
                 .map(result -> result.getElement().getText().replace("\"", ""))
                 .collect(Collectors.toSet());
-        assertEquals(Set.of("order_list", "postgresql_order_list", "gaussdb_order_list", "vastbase_order_list"), targets);
+        assertEquals(Set.of("order_list", "postgresql_order_list", "gaussdb_order_list",
+                "vastbase_order_list", "mysql_order_list"), targets);
+        assertEquals(List.of("order_list", "gaussdb_order_list", "postgresql_order_list",
+                "vastbase_order_list", "mysql_order_list"), resolvedIds("order_list"));
+        assertEquals(List.of("mysql_order_list", "order_list", "gaussdb_order_list",
+                "postgresql_order_list", "vastbase_order_list"), resolvedIds("mysql_order_list"));
+        assertEquals(List.of("postgresql_order_list", "order_list", "gaussdb_order_list",
+                "vastbase_order_list", "mysql_order_list"), resolvedIds("postgresql_order_list"));
+        assertEquals(file, assertOneElement(SqlToyJavaSqlIdResolver.findDialectLiteralTargets(
+                getProject(), "mysql_order_list")).getContainingFile());
         var usage = assertOneElement(SqlToyJavaSqlIdResolver.findDialectLiteralTargets(getProject(), "gaussdb_order_list"));
         assertEquals(file, usage.getContainingFile());
         assertEquals("\"order_list\"", usage.getText());
+    }
+
+    private List<String> resolvedIds(String sqlId) {
+        return SqlToySqlIdXmlResolver.findDialectTargets(getProject(), sqlId).stream()
+                .map(SqlToySqlIdXmlResolver.SqlIdTarget::sqlId).toList();
+    }
+
+    public void testMySqlOnlyDefinitionSuppliesPreviewCopyAndMapKit() {
+        String sql = """
+                SELECT `order:column` FROM `order` # :ignored
+                WHERE id IN (:ids) #[AND status=:status] LIMIT :size OFFSET :start""";
+        var xml = myFixture.addFileToProject("mysql.sql.xml", """
+                <sqltoy><sql id="mysql_recent">
+                    <value><![CDATA[%s]]></value>
+                    <cache-arg param="user" alias-name="ids"/>
+                </sql></sqltoy>
+                """.formatted(sql));
+        myFixture.enableInspections(new SqlToyUnresolvedSqlIdInspection());
+        myFixture.configureByText("Recent.java",
+                "class Recent { void query() { find(\"re<caret>cent\"); } }");
+        var reference = literalReference();
+        assertEquals(xml, assertOneElement(reference.multiResolve(false)).getElement().getContainingFile());
+        assertTrue(Arrays.stream(reference.getVariants())
+                .anyMatch(value -> value instanceof LookupElement item && "mysql_recent".equals(item.getLookupString())));
+        var highlights = myFixture.doHighlighting();
+        assertFalse(highlights.stream().anyMatch(info ->
+                info.getDescription() != null && info.getDescription().startsWith("Cannot resolve SqlToy sqlId")));
+        assertTrue(highlights.stream().anyMatch(info -> info.getToolTip() != null
+                && info.getToolTip().contains("`order:column`") && info.getToolTip().contains("#sqltoy-mapkit/")));
+        var context = SqlToyGenerateMapKitIntention.resolveContext(reference.getElement());
+        assertNotNull(context);
+        assertEquals(List.of("user", "status", "size", "start"), context.parameterNames());
+        assertTrue(new SqlToyCopySqlTooltipLinkHandler().handleLink("recent", myFixture.getEditor()));
+        assertEquals(sql, CopyPasteManager.getInstance().getContents(DataFlavor.stringFlavor));
+    }
+
+    public void testExplicitMySqlIdAndUnprefixedIdSelectDifferentDefinitions() {
+        myFixture.addFileToProject("variants.sql.xml", """
+                <sqltoy>
+                    <sql id="mysql_summary">SELECT `:fake` # :ignored</sql>
+                    <sql id="summary">SELECT :original FROM dual</sql>
+                </sqltoy>
+                """);
+        myFixture.configureByText("Summary.java",
+                "class Summary { void query() { find(\"mysql_sum<caret>mary\"); } }");
+        assertNull(SqlToyGenerateMapKitIntention.resolveContext(literalReference().getElement()));
+        assertTrue(myFixture.doHighlighting().stream().anyMatch(info -> info.getToolTip() != null
+                && info.getToolTip().contains("`:fake`") && !info.getToolTip().contains("#sqltoy-mapkit/")));
+        assertEquals("\"mysql_summary\"", assertOneElement(SqlToyJavaSqlIdResolver
+                .findDialectLiteralTargets(getProject(), "summary")).getText());
+        myFixture.configureByText("DefaultSummary.java",
+                "class DefaultSummary { void query() { find(\"sum<caret>mary\"); } }");
+        var context = SqlToyGenerateMapKitIntention.resolveContext(literalReference().getElement());
+        assertNotNull(context);
+        assertEquals(List.of("original"), context.parameterNames());
+        assertTrue(new SqlToyCopySqlTooltipLinkHandler().handleLink("summary", myFixture.getEditor()));
+        assertEquals("SELECT :original FROM dual", CopyPasteManager.getInstance().getContents(DataFlavor.stringFlavor));
+    }
+
+    public void testMySqlKeepsIncludeExactAndMissingIdsUnresolved() {
+        myFixture.enableInspections(new SqlToyUnresolvedIncludeInspection(), new SqlToyUnresolvedSqlIdInspection());
+        var file = myFixture.configureByText("only_mysql.sql.xml", """
+                <sqltoy>
+                    <sql id="mysql_fields">`value`</sql>
+                    <sql id="mysql_read">SELECT @include("mysql_fie<caret>lds"), @include("fields") FROM `items`</sql>
+                </sqltoy>
+                """);
+        var reference = file.findReferenceAt(myFixture.getEditor().getCaretModel().getOffset());
+        assertNotNull(reference);
+        assertNotNull(reference.resolve());
+        assertTrue(myFixture.doHighlighting().stream().anyMatch(info ->
+                "Cannot resolve SqlToy sqlId 'fields' referenced by @include".equals(info.getDescription())));
+        for (String prefix : List.of("mysql_", "gaussdb_", "postgresql_", "vastbase_")) {
+            assertEquals(List.of(prefix), SqlToySqlIdXmlResolver.getDialectSqlIdCandidates(prefix));
+        }
+        myFixture.configureByText("Unknown.java",
+                "class Unknown { void query() { find(\"mysql_missing\"); } }");
+        assertTrue(myFixture.doHighlighting().stream().anyMatch(info ->
+                "Cannot resolve SqlToy sqlId 'mysql_missing' in XML".equals(info.getDescription())));
+    }
+
+    public void testMySqlXmlHighlightingIsScopedToItsDefinition() {
+        String xml = """
+                <sqltoy>
+                    <sql id="mysql_query"><value><![CDATA[
+                        SELECT `order` FROM `sample` # :hidden
+                        #[WHERE id=:actual]
+                    ]]></value></sql>
+                    <sql id="postgresql_query">SELECT data #>> :path FROM sample</sql>
+                </sqltoy>
+                """;
+        myFixture.configureByText("mixed.sql.xml", xml);
+        var highlighted = myFixture.doHighlighting().stream()
+                .map(info -> xml.substring(info.getStartOffset(), info.getEndOffset()))
+                .collect(Collectors.toSet());
+        assertTrue(highlighted.containsAll(List.of("`order`", "`sample`", "# :hidden", ":actual", ":path")));
+        assertFalse(highlighted.contains(":hidden"));
+    }
+
+    public void testConstantGutterResolvesMySqlOnlyDefinition() {
+        myFixture.addFileToProject("mysql.sql.xml",
+                "<sqltoy><sql id=\"mysql_list_recent\">SELECT 1</sql></sqltoy>");
+        var file = myFixture.configureByText("MySqlConstantDao.java", """
+                class MySqlConstantDao {
+                    static final String QUERY = "list_recent";
+                    void query() { findOne(QU<caret>ERY); }
+                }
+                """);
+        var token = file.findElementAt(myFixture.getEditor().getCaretModel().getOffset());
+        assertNotNull(token);
+        List<RelatedItemLineMarkerInfo<?>> markers = new ArrayList<>();
+        new SqlToySqlIdLineMarkerProvider().collectNavigationMarkers(token, markers);
+        assertEquals("Navigate to SqlToy SQL: list_recent", assertOneElement(markers).getLineMarkerTooltip());
     }
 
     public void testEmptyDaoArgumentOffersCompletionAndChooser() {
@@ -89,7 +214,11 @@ public class SqlToyEditorRegressionTest extends BasePlatformTestCase {
                 SqlToySqlParameterExtractor.extractMapKitParameterNames(target.sqlText(), aliases));
         var literal = literalReference().getElement();
         assertTrue(new SqlToyGenerateMapKitIntention().isAvailable(getProject(), myFixture.getEditor(), literal));
-        assertFalse(SqlToyGenerateMapKitIntention.canGenerate(literal, "SELECT 1"));
+        assertTrue(SqlToyGenerateMapKitIntention.canGenerate(literal, target));
+        assertFalse(SqlToyGenerateMapKitIntention.canGenerate(
+                literal,
+                new SqlToySqlIdXmlResolver.SqlIdTarget("no_param", literal, "test.sql.xml", "SELECT 1")
+        ));
     }
 
     public void testTooltipHighlightAndOriginalSqlCopy() {
@@ -97,7 +226,7 @@ public class SqlToyEditorRegressionTest extends BasePlatformTestCase {
         myFixture.addFileToProject("preview.sql.xml",
                 "<sqltoy><sql id=\"order_preview\"><![CDATA[" + sql + "]]></sql></sqltoy>");
         myFixture.configureByText("Preview.java", "class Preview { String sqlId = \"order_preview\"; }");
-        String html = SqlToySqlHtmlHighlighter.toHtml(sql);
+        String html = new SqlToySqlHtmlHighlighter().toHtml(sql);
         assertTrue(html.contains("<span"));
         assertTrue(html.contains("&lt;"));
         assertTrue(html.contains(":max"));

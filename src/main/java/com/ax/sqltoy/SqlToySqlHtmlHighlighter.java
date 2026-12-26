@@ -48,13 +48,7 @@ final class SqlToySqlHtmlHighlighter {
     private static final Color FALLBACK_BAD = new JBColor(new Color(0xCC, 0x00, 0x00), new Color(244, 71, 71));
 
     /**
-     * 工具类，不需要创建实例。
-     */
-    private SqlToySqlHtmlHighlighter() {
-    }
-
-    /**
-     * 把 SQL 纯文本转换为带 {@code <span style="...">} 的 HTML 片段。
+     * 把 SQL 纯文本转换为带 {@code <span style="...">} 的 HTML 片段（使用默认词法规则）。
      * <p>
      * 调用方仍需放在 {@code <pre>} 中以保留空白与换行；本方法不替换空格为 {@code &nbsp;}，
      * 避免全选复制时产生 NBSP 乱码。
@@ -62,14 +56,25 @@ final class SqlToySqlHtmlHighlighter {
      * @param sqlText SQL 纯文本
      * @return 已转义并着色的 HTML 片段
      */
-    static @NotNull String toHtml(@NotNull String sqlText) {
+    @NotNull String toHtml(@NotNull String sqlText) {
+        return toHtml(sqlText, null);
+    }
+
+    /**
+     * 按目标 XML 定义 ID 对应的方言词法规则，将 SQL 纯文本转换为带样式的 HTML 片段。
+     *
+     * @param sqlText      SQL 纯文本
+     * @param definitionId 实际命中的 XML SQL 定义 ID，可为空
+     * @return 已转义并着色的 HTML 片段
+     */
+    @NotNull String toHtml(@NotNull String sqlText, @Nullable String definitionId) {
         if (sqlText.isEmpty()) {
             return "";
         }
 
         EditorColorsScheme scheme = EditorColorsManager.getInstance().getGlobalScheme();
         StringBuilder html = new StringBuilder(sqlText.length() * 2);
-        Lexer lexer = HIGHLIGHTER.getHighlightingLexer();
+        Lexer lexer = new SqlToySqlLexer(definitionId);
         lexer.start(sqlText, 0, sqlText.length(), 0);
 
         while (Objects.nonNull(lexer.getTokenType())) {

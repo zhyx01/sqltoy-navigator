@@ -35,6 +35,8 @@ public final class SqlToySqlIdAnnotator implements Annotator {
     private static final int TOOLTIP_PADDING = 4;
     private static final String TOOLTIP_MAX_HEIGHT = "60vh";
 
+    private final SqlToySqlHtmlHighlighter htmlHighlighter = new SqlToySqlHtmlHighlighter();
+
     /**
      * 标注存在匹配 XML 目标的 Java sqlId 字面量。
      *
@@ -64,16 +66,16 @@ public final class SqlToySqlIdAnnotator implements Annotator {
             return;
         }
 
-        String sqlText = targets.get(0).sqlText();
-        SqlToyCopySqlTooltipLinkHandler.cacheSqlText(element.getProject(), sqlId, sqlText);
+        var target = targets.get(0);
+        SqlToyCopySqlTooltipLinkHandler.cacheSqlText(element.getProject(), sqlId, target.sqlText());
 
-        boolean canGenerateMapKit = SqlToyGenerateMapKitIntention.canGenerate(literalExpression, sqlText);
+        boolean canGenerateMapKit = SqlToyGenerateMapKitIntention.canGenerate(literalExpression, target);
         int literalOffset = literalExpression.getTextRange().getStartOffset();
 
         var builder = holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
                 .range(SqlToyJavaSqlIdResolver.getStringContentTextRange(literalExpression))
                 .enforcedTextAttributes(createUnderlineAttributes());
-        builder = builder.tooltip(createSqlTooltip(sqlId, sqlText, canGenerateMapKit, literalOffset));
+        builder = builder.tooltip(createSqlTooltip(sqlId, target, canGenerateMapKit, literalOffset));
         builder.create();
     }
 
@@ -105,18 +107,18 @@ public final class SqlToySqlIdAnnotator implements Annotator {
      * 创建用于悬浮提示的 SQL 预览内容，顶部右侧可附带「生成 MapKit」与复制链接。
      *
      * @param sqlId             目标 sqlId
-     * @param sqlText           SQL 纯文本
+     * @param target            实际命中的 XML 定义，可能与 Java 引用的方言前缀不同
      * @param canGenerateMapKit 是否显示生成 MapKit 入口
      * @param literalOffset     sqlId 字面量文档偏移（供链接回定位）
      * @return IDEA tooltip HTML
      */
     private String createSqlTooltip(
             @NotNull String sqlId,
-            @NotNull String sqlText,
+            @NotNull SqlToySqlIdXmlResolver.SqlIdTarget target,
             boolean canGenerateMapKit,
             int literalOffset
     ) {
-        int tooltipWidth = calculateTooltipWidth(sqlText);
+        int tooltipWidth = calculateTooltipWidth(target.sqlText());
         String copyHref = SqlToyCopySqlTooltipLinkHandler.buildCopyHref(sqlId);
         String copyIconUri = SqlToyCopySqlTooltipLinkHandler.getCopyIconDataUri();
         // Swing HTMLEditorKit 会忽略 inline <a> 上的 margin-right，这里改用独立 td + padding-right 拉开按钮间距，
@@ -157,7 +159,7 @@ public final class SqlToySqlIdAnnotator implements Annotator {
                 + "box-shadow:none;"
                 + "'>"
                 + "<pre style='margin:0;white-space:pre;box-shadow:none;'>"
-                + SqlToySqlHtmlHighlighter.toHtml(sqlText)
+                + htmlHighlighter.toHtml(target.sqlText(), target.sqlId())
                 + "</pre>"
                 + "</div>"
                 + "</body></html>";

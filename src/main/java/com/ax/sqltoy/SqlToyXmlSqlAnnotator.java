@@ -61,7 +61,8 @@ public final class SqlToyXmlSqlAnnotator implements Annotator {
             return;
         }
 
-        if (SqlToyXmlSqlTextRanges.getSqlToySqlTag(xmlText) == null) {
+        var sqlTag = SqlToyXmlSqlTextRanges.getSqlToySqlTag(xmlText);
+        if (Objects.isNull(sqlTag)) {
             return;
         }
 
@@ -71,7 +72,7 @@ public final class SqlToyXmlSqlAnnotator implements Annotator {
             return;
         }
 
-        Lexer lexer = HIGHLIGHTER.getHighlightingLexer();
+        Lexer lexer = new SqlToySqlLexer(SqlToySqlIdXmlResolver.getSqlId(sqlTag));
         lexer.start(text, sqlTextRange.getStartOffset(), sqlTextRange.getEndOffset(), 0);
 
         while (Objects.nonNull(lexer.getTokenType())) {
