@@ -6,17 +6,21 @@ import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.editor.EditorFactory;
 import com.intellij.openapi.editor.EditorKind;
 import com.intellij.openapi.editor.Inlay;
+import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.ide.CopyPasteManager;
+import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.datatransfer.DataFlavor;
-import java.awt.datatransfer.StringSelection;
+import java.awt.event.MouseEvent;
 import java.util.List;
 
 /**
  * {@link SqlToyConsoleSqlCopyListener} 控制台集成测试：
- * 验证真实 IntelliJ {@link EditorKind#CONSOLE} 编辑器下的行尾内联图标挂载位置、
- * 文档零侵入、流式分片输出、多次执行独立绑定、控制台清空以及主编辑器零干扰。
+ * 验证真实 IntelliJ {@link EditorKind#CONSOLE} 编辑器下的 sqlId 行尾图标与 SQL 正文前内联图标挂载位置、
+ * 文档零侵入、流式分片输出、多次执行独立绑定、控制台清空、共享文档释放以及主编辑器零干扰。
  *
  * @author ax
  * @date 2026-12-11
@@ -40,8 +44,9 @@ public class SqlToyConsoleSqlCopyListenerTest extends BasePlatformTestCase {
             );
             appendText(document, part1);
 
-            // 报告尚未结束，不应提前挂载不完整 SQL 的复制入口
-            assertTrue(getAllCopyInlays(consoleEditor).isEmpty());
+            // 报告尚未结束，不应提前挂载不完整 SQL 的复制入口，但 sqlId 行尾图标应已就绪
+            assertTrue(getSqlInlays(consoleEditor).isEmpty());
+            assertEquals(1, consoleEditor.getInlayModel().getAfterLineEndElementsForLogicalLine(4).size());
 
             // 模拟流式分片输出剩余多行 SQL 与结束标记（末尾故意不带换行符）
             String part2 = "\n" + String.join("\n",
@@ -56,7 +61,7 @@ public class SqlToyConsoleSqlCopyListenerTest extends BasePlatformTestCase {
             // 原始文档文本未被修改
             assertEquals(part1 + part2, document.getText());
 
-            List<Inlay<?>> allInlays = getAllCopyInlays(consoleEditor);
+            List<Inlay<?>> allInlays = getSqlInlays(consoleEditor);
             assertEquals(1, allInlays.size());
 
             // 必须挂载在 /*对应sqlId: 所在行（第 4 行，0-based）的末尾，而非第 0 行 /*执行结果
@@ -66,10 +71,12 @@ public class SqlToyConsoleSqlCopyListenerTest extends BasePlatformTestCase {
             assertTrue(consoleEditor.getInlayModel().getAfterLineEndElementsForLogicalLine(0).isEmpty());
 
             SqlToyCopyInlayRenderer renderer = (SqlToyCopyInlayRenderer) lineInlays.get(0).getRenderer();
-            assertEquals("view_eqp_cache_all_list", renderer.getSqlId());
+            assertEquals("view_eqp_cache_all_list", renderer.copyText());
+            assertEquals("sqlId", renderer.label());
+            assertEquals(part1.indexOf("SELECT EMP"), allInlays.get(0).getOffset());
             assertEquals(
                     "SELECT EMP.RAWID, EMP.LOCATION_RAWID\nFROM EMP\nWHERE EMP.STATUS = 1\nORDER BY EMP.CREATE_TIME DESC",
-                    renderer.getSql()
+                    ((SqlToyCopyInlayRenderer) allInlays.get(0).getRenderer()).copyText()
             );
 
             // 模拟同一 sqlId 第二次执行（先补上一次末尾的换行）
@@ -82,19 +89,20 @@ public class SqlToyConsoleSqlCopyListenerTest extends BasePlatformTestCase {
             );
             appendText(document, secondReport);
 
-            List<Inlay<?>> twoInlays = getAllCopyInlays(consoleEditor);
+            List<Inlay<?>> twoInlays = getSqlInlays(consoleEditor);
             assertEquals(2, twoInlays.size());
             SqlToyCopyInlayRenderer firstRenderer = (SqlToyCopyInlayRenderer) twoInlays.get(0).getRenderer();
             SqlToyCopyInlayRenderer secondRenderer = (SqlToyCopyInlayRenderer) twoInlays.get(1).getRenderer();
             assertEquals(
                     "SELECT EMP.RAWID, EMP.LOCATION_RAWID\nFROM EMP\nWHERE EMP.STATUS = 1\nORDER BY EMP.CREATE_TIME DESC",
-                    firstRenderer.getSql()
+                    firstRenderer.copyText()
             );
-            assertEquals("SELECT EMP.RAWID FROM EMP WHERE EMP.STATUS = 2", secondRenderer.getSql());
+            assertEquals("SELECT EMP.RAWID FROM EMP WHERE EMP.STATUS = 2", secondRenderer.copyText());
 
             // 模拟控制台清空
             WriteCommandAction.runWriteCommandAction(getProject(), () -> document.setText(""));
-            assertTrue(getAllCopyInlays(consoleEditor).isEmpty());
+            assertTrue(getSqlInlays(consoleEditor).isEmpty());
+            assertTrue(consoleEditor.getInlayModel().getAfterLineEndElementsForLogicalLine(0).isEmpty());
 
             // 清空后重新运行，仍可正常识别并挂载
             appendText(document, String.join("\n",
@@ -102,12 +110,50 @@ public class SqlToyConsoleSqlCopyListenerTest extends BasePlatformTestCase {
                     "SELECT 1 FROM DUAL",
                     "/*----------------完成执行报告输出----------------*/\n"
             ));
-            List<Inlay<?>> afterClearInlays = getAllCopyInlays(consoleEditor);
+            List<Inlay<?>> afterClearInlays = getSqlInlays(consoleEditor);
             assertEquals(1, afterClearInlays.size());
             assertEquals("SELECT 1 FROM DUAL",
-                    ((SqlToyCopyInlayRenderer) afterClearInlays.get(0).getRenderer()).getSql());
+                    ((SqlToyCopyInlayRenderer) afterClearInlays.get(0).getRenderer()).copyText());
         } finally {
             editorFactory.releaseEditor(consoleEditor);
+        }
+    }
+
+    public void testReleasingOneConsoleKeepsOtherConsoleOnSameDocumentActive() {
+        EditorFactory editorFactory = EditorFactory.getInstance();
+        Document document = editorFactory.createDocument("");
+        Editor remaining = editorFactory.createViewer(document, getProject(), EditorKind.CONSOLE);
+        try {
+            Editor first = editorFactory.createViewer(document, getProject(), EditorKind.CONSOLE);
+            try {
+                appendText(document, String.join("\n",
+                        "/*对应sqlId: shared_query",
+                        "SELECT 1 FROM DUAL",
+                        "/*----------------完成执行报告输出----------------*/\n"
+                ));
+                assertEquals(1, getSqlInlays(first).size());
+                assertEquals(1, getSqlInlays(remaining).size());
+                assertEquals(1, first.getInlayModel().getAfterLineEndElementsForLogicalLine(0).size());
+                assertEquals(1, remaining.getInlayModel().getAfterLineEndElementsForLogicalLine(0).size());
+            } finally {
+                editorFactory.releaseEditor(first);
+            }
+
+            appendText(document, String.join("\n",
+                    "/*对应sqlId: after_release",
+                    "SELECT 2 FROM DUAL",
+                    "/*----------------完成执行报告输出----------------*/\n"
+            ));
+            List<Inlay<?>> inlays = getSqlInlays(remaining);
+            assertEquals(2, inlays.size());
+            SqlToyCopyInlayRenderer renderer = (SqlToyCopyInlayRenderer) inlays.get(1).getRenderer();
+            assertEquals("after_release", renderer.getSqlId());
+            assertEquals("SELECT 2 FROM DUAL", renderer.copyText());
+            List<Inlay<?>> idInlays = remaining.getInlayModel().getAfterLineEndElementsForLogicalLine(3);
+            assertEquals(1, idInlays.size());
+            assertEquals("after_release", ((SqlToyCopyInlayRenderer) idInlays.get(0).getRenderer()).copyText());
+        } finally {
+            editorFactory.releaseEditor(remaining);
         }
     }
 
@@ -121,7 +167,8 @@ public class SqlToyConsoleSqlCopyListenerTest extends BasePlatformTestCase {
                     "SELECT 1 FROM DUAL",
                     "/*----------------完成执行报告输出----------------*/\n"
             ));
-            assertTrue(getAllCopyInlays(mainEditor).isEmpty());
+            assertTrue(getSqlInlays(mainEditor).isEmpty());
+            assertTrue(mainEditor.getInlayModel().getAfterLineEndElementsForLogicalLine(0).isEmpty());
         } finally {
             editorFactory.releaseEditor(mainEditor);
         }
@@ -158,17 +205,110 @@ public class SqlToyConsoleSqlCopyListenerTest extends BasePlatformTestCase {
             assertEquals(1, line0.size());
             assertEquals(1, line1.size());
 
-            SqlToyCopyInlayRenderer worker1Renderer = (SqlToyCopyInlayRenderer) line0.get(0).getRenderer();
-            SqlToyCopyInlayRenderer worker2Renderer = (SqlToyCopyInlayRenderer) line1.get(0).getRenderer();
-            assertEquals("SELECT id FROM t_w1 WHERE x = 1", worker1Renderer.getSql());
-            assertEquals("SELECT id FROM t_w2 WHERE x = 2", worker2Renderer.getSql());
+            List<Inlay<?>> sql = getSqlInlays(consoleEditor);
+            assertEquals(2, sql.size());
+            assertEquals(document.getText().indexOf("SELECT id FROM t_w1"), sql.get(0).getOffset());
+            assertEquals(document.getText().indexOf("SELECT id FROM t_w2"), sql.get(1).getOffset());
+            SqlToyCopyInlayRenderer worker1Renderer = (SqlToyCopyInlayRenderer) sql.get(0).getRenderer();
+            SqlToyCopyInlayRenderer worker2Renderer = (SqlToyCopyInlayRenderer) sql.get(1).getRenderer();
+            assertEquals("SELECT id FROM t_w1 WHERE x = 1", worker1Renderer.copyText());
+            assertEquals("SELECT id FROM t_w2 WHERE x = 2", worker2Renderer.copyText());
 
-            // 验证 IntelliJ Platform 剪贴板 API 写入与读取完整一致
-            CopyPasteManager.getInstance().setContents(new StringSelection(worker1Renderer.getSql()));
-            assertEquals("SELECT id FROM t_w1 WHERE x = 1",
-                    CopyPasteManager.getInstance().getContents(DataFlavor.stringFlavor));
+            clickCopy(consoleEditor, line0.get(0), "concurrent_q");
+            clickCopy(consoleEditor, sql.get(0), worker1Renderer.copyText());
+            clickCopy(consoleEditor, sql.get(1), worker2Renderer.copyText());
         } finally {
             editorFactory.releaseEditor(consoleEditor);
+        }
+    }
+
+    public void testSqlToy6DualCopyStripsIdCommentWithoutConsoleNavigation() {
+        myFixture.addFileToProject("demo/DemoQueryService.java", """
+                package demo;
+                class DemoQueryService {
+                    void recent() {
+                        dao.find("recent_count");
+                    }
+                }
+                """);
+        EditorFactory factory = EditorFactory.getInstance();
+        Document document = factory.createDocument("");
+        Editor editor = factory.createViewer(document, getProject(), EditorKind.CONSOLE);
+        try {
+            String report = String.join("\n",
+                    "/*|执行类型: findByQuery",
+                    "/*|代码定位: demo.MultiLightDao.findMultiData[代码第:238 行]",
+                    "/*|对应sqlId: recent_count",
+                    "/*|---- 过程: 1,执行查询----------------",
+                    "/*|     模拟入参后sql:/* id=recent_count */ SELECT RAWID, EQP_MODULE_ID",
+                    "  FROM EQP WHERE NAME = '/* id=keep */'",
+                    "/*|     sql参数: p[0]=HeFei",
+                    "/*|---- 过程: 2,查询结果:共查询出记录数=1条!",
+                    "/*|----------------完成执行报告输出----------------*/\n");
+            appendText(document, report);
+            assertEquals(report, document.getText());
+            assertEquals(0, editor.getMarkupModel().getAllHighlighters().length);
+
+            var ids = editor.getInlayModel().getAfterLineEndElementsForLogicalLine(2);
+            assertEquals(1, ids.size());
+            var id = (SqlToyCopyInlayRenderer) ids.get(0).getRenderer();
+            assertEquals("recent_count", id.copyText());
+            assertEquals("sqlId", id.label());
+            clickCopy(editor, ids.get(0), "recent_count");
+
+            var inlays = getSqlInlays(editor);
+            assertEquals(1, inlays.size());
+            assertEquals(report.indexOf("SELECT RAWID"), inlays.get(0).getOffset());
+            var sql = (SqlToyCopyInlayRenderer) inlays.get(0).getRenderer();
+            assertEquals("SELECT RAWID, EQP_MODULE_ID\n  FROM EQP WHERE NAME = '/* id=keep */'", sql.copyText());
+            assertEquals("完整 SQL", sql.label());
+            clickCopy(editor, inlays.get(0), sql.copyText());
+
+            // 单击控制台 sqlId 文字不触发跳转
+            Point point = editor.offsetToXY(report.indexOf("recent_count") + 3);
+            click(editor, point.x, point.y + editor.getLineHeight() / 2);
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+            assertNull(FileEditorManager.getInstance(getProject()).getSelectedTextEditor());
+            assertEquals(sql.copyText(), CopyPasteManager.getInstance().getContents(DataFlavor.stringFlavor));
+        } finally {
+            factory.releaseEditor(editor);
+        }
+    }
+
+    public void testIncompleteSqlReportKeepsOnlyIdCopyUntilCompleted() {
+        EditorFactory factory = EditorFactory.getInstance();
+        Document document = factory.createDocument("");
+        Editor editor = factory.createViewer(document, getProject(), EditorKind.CONSOLE);
+        try {
+            String report = "/*|对应sqlId: missing_location\n/*|     模拟入参后sql:SELECT 1\n";
+            appendText(document, report);
+            var button = assertOneElement(editor.getInlayModel().getAfterLineEndElementsForLogicalLine(0));
+            assertTrue(getSqlInlays(editor).isEmpty());
+            clickCopy(editor, button, "missing_location");
+
+            appendText(document, "/*|----------------完成执行报告输出----------------*/\n");
+            var sql = assertOneElement(getSqlInlays(editor));
+            assertEquals(report.indexOf("SELECT"), sql.getOffset());
+            clickCopy(editor, sql, "SELECT 1");
+        } finally {
+            factory.releaseEditor(editor);
+        }
+    }
+
+    private void clickCopy(Editor editor, Inlay<?> inlay, String expected) {
+        Rectangle bounds = inlay.getBounds();
+        assertNotNull(bounds);
+        click(editor, bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+        assertEquals(expected, CopyPasteManager.getInstance().getContents(DataFlavor.stringFlavor));
+    }
+
+    private void click(Editor editor, int x, int y) {
+        var component = editor.getContentComponent();
+        // IDEA 由按下和释放事件合成 EditorMouseListener.mouseClicked。
+        for (int type : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED}) {
+            component.dispatchEvent(new MouseEvent(component, type, System.currentTimeMillis(),
+                    type == MouseEvent.MOUSE_PRESSED ? MouseEvent.BUTTON1_DOWN_MASK : 0,
+                    x, y, 1, false, MouseEvent.BUTTON1));
         }
     }
 
@@ -177,9 +317,9 @@ public class SqlToyConsoleSqlCopyListenerTest extends BasePlatformTestCase {
                 document.insertString(document.getTextLength(), text));
     }
 
-    private static List<Inlay<?>> getAllCopyInlays(Editor editor) {
+    private static List<Inlay<?>> getSqlInlays(Editor editor) {
         return editor.getInlayModel()
-                .getAfterLineEndElementsInRange(0, editor.getDocument().getTextLength())
+                .getInlineElementsInRange(0, editor.getDocument().getTextLength())
                 .stream()
                 .filter(inlay -> inlay.getRenderer() instanceof SqlToyCopyInlayRenderer)
                 .toList();

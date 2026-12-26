@@ -1,10 +1,11 @@
 package com.ax.sqltoy;
 
 import com.intellij.codeInsight.intention.PsiElementBaseIntentionAction;
-import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.Computable;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiElementFactory;
@@ -72,7 +73,7 @@ public final class SqlToyChooseSqlIdIntention extends PsiElementBaseIntentionAct
      */
     @Override
     public void invoke(@NotNull Project project, Editor editor, @NotNull PsiElement element) {
-        Prepared prepared = ReadAction.compute(() -> {
+        Prepared prepared = ApplicationManager.getApplication().runReadAction((Computable<Prepared>) () -> {
             PsiLiteralExpression literal = resolveLiteral(element);
             if (Objects.isNull(literal) || !literal.isValid()) {
                 return null;

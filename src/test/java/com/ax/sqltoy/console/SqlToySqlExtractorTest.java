@@ -22,6 +22,26 @@ public class SqlToySqlExtractorTest {
     private final SqlToySqlExtractor extractor = new SqlToySqlExtractor();
 
     @Test
+    public void testIdMarkerAndSelectedPhysicalLine() {
+        var result = extractor.extractCandidate(List.of(
+                "/*|     模拟入参后sql:/* id=page */ SELECT COUNT(1) FROM orders",
+                "/*|     sql参数: p[0]=42",
+                "/*|     模拟入参后sql:/* id=page */ /*+ INDEX(o idx) */ SELECT o.id",
+                "    FROM orders o WHERE o.id = 42",
+                "/*|     sql参数: p[0]=42"
+        ));
+        assertNotNull(result);
+        assertEquals(2, result.firstLine());
+        assertEquals("/*+ INDEX(o idx) */ SELECT o.id\n    FROM orders o WHERE o.id = 42", result.sql());
+        assertEquals("SELECT /* id=untouched */ 1", extractor.extractSql(List.of("SELECT /* id=untouched */ 1")));
+        var separate = extractor.extractCandidate(List.of("/* id=page */", "", "SELECT 1"));
+        assertNotNull(separate);
+        assertEquals(2, separate.firstLine());
+        assertEquals("SELECT 1", separate.sql());
+        assertEquals("/* business */ SELECT 1", extractor.extractSql(List.of("/* business */ SELECT 1")));
+    }
+
+    @Test
     public void testStandardReportExtractionAndSqlIdAnchorRule() {
         StandardSqlToyLogFormatRule standardRule = new StandardSqlToyLogFormatRule();
 

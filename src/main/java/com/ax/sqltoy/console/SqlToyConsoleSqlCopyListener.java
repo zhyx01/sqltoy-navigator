@@ -4,12 +4,12 @@ import com.intellij.codeInsight.hint.HintManager;
 import com.intellij.codeInsight.hint.HintUtil;
 import com.intellij.ide.IdeTooltip;
 import com.intellij.ide.IdeTooltipManager;
+import com.intellij.openapi.Disposable;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.editor.EditorKind;
 import com.intellij.openapi.editor.Inlay;
-import com.intellij.openapi.editor.InlayModel;
 import com.intellij.openapi.editor.InlayProperties;
 import com.intellij.openapi.editor.RangeMarker;
 import com.intellij.openapi.editor.event.DocumentEvent;
@@ -26,6 +26,7 @@ import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.ui.popup.Balloon;
 import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.util.TextRange;
 import com.intellij.ui.awt.RelativePoint;
 import com.intellij.util.ui.JBUI;
 import org.jetbrains.annotations.NotNull;
@@ -47,7 +48,7 @@ import java.util.WeakHashMap;
 
 /**
  * 监听 IDEA 控制台编辑器（Run / Debug / Test 等 {@link EditorKind#CONSOLE} 编辑器），
- * 识别 SqlToy 执行报告并在对应的 {@code /*对应sqlId: xxx} 行尾挂载一键复制完整 SQL 的原生图标。
+ * 在 {@code /*对应sqlId: xxx} 行尾挂载一键复制 sqlId 图标，并在 SQL 正文前挂载一键复制完整 SQL 图标。
  * <p>
  * 仅作用于控制台编辑器，完全不介入 Java / XML 代码编辑器，不干扰现有 {@code sqlId} 导航与超链接。
  *
@@ -57,10 +58,6 @@ import java.util.WeakHashMap;
 public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener, DumbAware {
 
     private static final Logger LOG = Logger.getInstance(SqlToyConsoleSqlCopyListener.class);
-
-    private static final String COPIED_SUCCESS_HINT = "已复制完整 SQL 到剪贴板";
-    private static final String COPY_EMPTY_HINT = "未提取到可复制的完整 SQL";
-    private static final String COPY_FAILED_HINT = "复制 SQL 到剪贴板失败，请重试";
 
     private static final int COPY_HINT_TIMEOUT_MS = 1800;
     private static final int COPY_HINT_HIDE_FLAGS =
@@ -89,14 +86,14 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
         Editor editor = event.getEditor();
         ConsoleSqlCopyController controller = controllers.remove(editor);
         if (controller != null) {
-            controller.dispose();
+            Disposer.dispose(controller);
         }
     }
 
     /**
      * 单个控制台编辑器实例对应的日志解析、行尾图标管理与鼠标交互控制器。
      */
-    private static final class ConsoleSqlCopyController {
+    private static final class ConsoleSqlCopyController implements Disposable {
 
         private static final Object CURSOR_REQUESTER = new Object();
 
@@ -167,7 +164,7 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
         }
 
         private void install() {
-            document.addDocumentListener(documentListener);
+            document.addDocumentListener(documentListener, this);
             editor.addEditorMouseListener(mouseListener);
             editor.addEditorMouseMotionListener(mouseMotionListener);
             editor.getScrollingModel().addVisibleAreaListener(visibleAreaListener);
@@ -178,13 +175,13 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
             }
         }
 
-        private void dispose() {
+        @Override
+        public void dispose() {
             if (disposed) {
                 return;
             }
             disposed = true;
 
-            document.removeDocumentListener(documentListener);
             editor.removeEditorMouseListener(mouseListener);
             editor.removeEditorMouseMotionListener(mouseMotionListener);
             editor.getScrollingModel().removeVisibleAreaListener(visibleAreaListener);
@@ -245,7 +242,7 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
                             : newlineIndex;
                     String rawLine = chars.subSequence(lineStart, lineEnd).toString();
                     final int anchorOffset = lineEnd;
-                    tracker.onLine(rawLine, () -> createAnchorMarker(anchorOffset));
+                    tracker.onLine(rawLine, id -> attachSqlId(id, anchorOffset));
                     lineStart = newlineIndex + 1;
                     parsedOffset = lineStart;
                 } else {
@@ -266,6 +263,18 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
             }
         }
 
+        private @NotNull RangeMarker attachSqlId(@NotNull String id, int end) {
+            Inlay<SqlToyCopyInlayRenderer> inlay = editor.getInlayModel().addAfterLineEndElement(
+                    end,
+                    new InlayProperties().relatesToPrecedingText(true).disableSoftWrapping(false),
+                    new SqlToyCopyInlayRenderer(id, null)
+            );
+            if (inlay != null) {
+                track(inlay);
+            }
+            return createAnchorMarker(end);
+        }
+
         private void onReportCompleted(@NotNull SqlToyReportSessionTracker.CompletedReport<RangeMarker> report) {
             RangeMarker marker = report.anchor();
             try {
@@ -278,32 +287,42 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
                 }
 
                 int offset = marker.getEndOffset();
-                int docLength = document.getTextLength();
-                if (offset < 0 || offset > docLength) {
+                if (offset < 0 || offset > document.getTextLength()) {
                     return;
                 }
 
-                int logicalLine = document.getLineNumber(offset);
-                int lineEndOffset = document.getLineEndOffset(logicalLine);
-                if (hasCopyInlayOnLine(logicalLine)) {
+                int line = document.getLineNumber(offset) + report.sqlLineDelta();
+                if (line < 0 || line >= document.getLineCount()) {
                     return;
                 }
 
-                InlayProperties properties = new InlayProperties()
-                        .relatesToPrecedingText(true)
-                        .disableSoftWrapping(false);
-                SqlToyCopyInlayRenderer renderer = new SqlToyCopyInlayRenderer(report.sqlId(), sql);
-                Inlay<SqlToyCopyInlayRenderer> inlay = editor.getInlayModel()
-                        .addAfterLineEndElement(lineEndOffset, properties, renderer);
+                int start = document.getLineStartOffset(line);
+                String raw = document.getText(new TextRange(start, document.getLineEndOffset(line)));
+                int newline = sql.indexOf('\n');
+                String first = (newline < 0 ? sql : sql.substring(0, newline)).stripLeading();
+                int column = raw.lastIndexOf(first);
+                if (column < 0 || first.isEmpty()) {
+                    return;
+                }
+
+                Inlay<SqlToyCopyInlayRenderer> inlay = editor.getInlayModel().addInlineElement(
+                        start + column,
+                        false,
+                        new SqlToyCopyInlayRenderer(report.sqlId(), sql)
+                );
                 if (inlay != null) {
-                    mountedInlays.add(inlay);
-                    // 周期性清理被环形缓冲区裁切失效的引用，控制集合大小
-                    if (mountedInlays.size() > 128) {
-                        pruneInvalidInlays();
-                    }
+                    track(inlay);
                 }
             } finally {
                 disposeMarkerQuietly(marker);
+            }
+        }
+
+        private void track(@NotNull Inlay<SqlToyCopyInlayRenderer> inlay) {
+            mountedInlays.add(inlay);
+            // 周期性清理被环形缓冲区裁切失效的引用，控制集合大小
+            if (mountedInlays.size() % 128 == 0) {
+                pruneInvalidInlays();
             }
         }
 
@@ -349,18 +368,13 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
             event.consume();
             hideTooltip();
 
-            String sql = hitInlay.getRenderer().getSql();
-            if (sql.isBlank()) {
-                showFeedbackHint(hitInlay, COPY_EMPTY_HINT, true);
-                return;
-            }
-
+            SqlToyCopyInlayRenderer renderer = hitInlay.getRenderer();
             try {
-                CopyPasteManager.getInstance().setContents(new StringSelection(sql));
-                showFeedbackHint(hitInlay, COPIED_SUCCESS_HINT, false);
+                CopyPasteManager.getInstance().setContents(new StringSelection(renderer.copyText()));
+                showFeedbackHint(hitInlay, "已复制 " + renderer.label() + " 到剪贴板", false);
             } catch (RuntimeException ex) {
-                LOG.warn("复制 SqlToy 控制台 SQL 到剪贴板失败, sqlId=" + hitInlay.getRenderer().getSqlId(), ex);
-                showFeedbackHint(hitInlay, COPY_FAILED_HINT, true);
+                LOG.warn("复制 SqlToy 控制台内容失败, sqlId=" + renderer.getSqlId(), ex);
+                showFeedbackHint(hitInlay, "复制 " + renderer.label() + " 失败，请重试", true);
             }
         }
 
@@ -372,7 +386,7 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
 
             JComponent contentComponent = editor.getContentComponent();
             Point anchorPoint = new Point(bounds.x + bounds.width / 2, bounds.y);
-            JLabel tipLabel = new JLabel(SqlToyCopyInlayRenderer.TOOLTIP_TEXT);
+            JLabel tipLabel = new JLabel("复制 " + inlay.getRenderer().label() + " 到剪贴板");
             tipLabel.setBorder(JBUI.Borders.empty(2, 4));
 
             IdeTooltip tooltip = new IdeTooltip(contentComponent, anchorPoint, tipLabel)
@@ -449,16 +463,6 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
                     iterator.remove();
                 }
             }
-        }
-
-        private boolean hasCopyInlayOnLine(int logicalLine) {
-            InlayModel inlayModel = editor.getInlayModel();
-            for (Inlay<?> existing : inlayModel.getAfterLineEndElementsForLogicalLine(logicalLine)) {
-                if (existing.getRenderer() instanceof SqlToyCopyInlayRenderer) {
-                    return true;
-                }
-            }
-            return false;
         }
 
         @SuppressWarnings("unchecked")

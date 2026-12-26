@@ -1,10 +1,11 @@
 package com.ax.sqltoy;
 
 import com.intellij.codeInsight.intention.PsiElementBaseIntentionAction;
-import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.Computable;
 import com.intellij.psi.CommonClassNames;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiCatchSection;
@@ -128,45 +129,11 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
      * @return 成功写入，或用户取消对话框时返回 true；sqlId 不可用或写入失败时返回 false
      */
     static boolean generateFromElement(@NotNull Project project, @NotNull PsiElement element) {
-        // 从 tooltip / EDT 回调进入时未必已在 read-action 中，PSI 解析必须包一层。
-        PreparedGeneration prepared = ReadAction.compute(() -> {
-            if (!element.isValid()) {
-                return null;
-            }
+        PreparedGeneration prepared = ApplicationManager.getApplication().runReadAction((Computable<PreparedGeneration>) () -> {
             Context context = resolveContext(element);
-            if (Objects.isNull(context) || context.parameterNames().isEmpty()) {
-                return null;
-            }
-            SmartPointerManager pointerManager = SmartPointerManager.getInstance(project);
-            return new PreparedGeneration(
-                    pointerManager.createSmartPsiElementPointer(context.literal()),
-                    List.copyOf(context.parameterNames())
-            );
+            return context == null ? null : context.prepare();
         });
-        if (Objects.isNull(prepared)) {
-            return false;
-        }
-
-        SqlToyMapKitParamDialog dialog = new SqlToyMapKitParamDialog(project, prepared.parameterNames());
-        if (!dialog.showAndGet()) {
-            // 用户取消不是失败，避免预览入口弹出「无法生成」提示。
-            return true;
-        }
-
-        List<String> selected = dialog.getSelectedParameterNames();
-        if (selected.isEmpty()) {
-            return false;
-        }
-
-        boolean[] inserted = {false};
-        WriteCommandAction.runWriteCommandAction(project, "SqlToy MapKit", null, () -> {
-            PsiLiteralExpression literal = prepared.literalPointer().getElement();
-            if (Objects.isNull(literal) || !literal.isValid()) {
-                return;
-            }
-            inserted[0] = insertMapKit(project, new Context(literal, prepared.parameterNames()), selected);
-        });
-        return inserted[0];
+        return prepared != null && prepared.generate(project);
     }
 
     /**
@@ -186,7 +153,10 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
      * @param element 光标 PSI
      * @return 上下文；不可用时 null
      */
-    private static @Nullable Context resolveContext(@NotNull PsiElement element) {
+    static @Nullable Context resolveContext(@NotNull PsiElement element) {
+        if (!element.isValid()) {
+            return null;
+        }
         PsiLiteralExpression literal = SqlToyJavaSqlIdResolver.getSqlIdLiteral(element);
         if (Objects.isNull(literal) && element instanceof PsiLiteralExpression candidate) {
             if (Objects.nonNull(SqlToyJavaSqlIdResolver.getSqlId(candidate))) {
@@ -584,10 +554,17 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
      * @param literal        sqlId 字面量
      * @param parameterNames SQL 中的全部命名参数
      */
-    private record Context(
+    record Context(
             @NotNull PsiLiteralExpression literal,
             @NotNull List<String> parameterNames
     ) {
+        // 只让智能指针和不可变参数列表跨越读操作和选参对话框。
+        @NotNull PreparedGeneration prepare() {
+            return new PreparedGeneration(
+                    SmartPointerManager.getInstance(literal.getProject()).createSmartPsiElementPointer(literal),
+                    List.copyOf(parameterNames)
+            );
+        }
     }
 
     /**
@@ -596,9 +573,29 @@ public final class SqlToyGenerateMapKitIntention extends PsiElementBaseIntention
      * @param literalPointer sqlId 字面量指针
      * @param parameterNames SQL 命名参数
      */
-    private record PreparedGeneration(
+    record PreparedGeneration(
             @NotNull SmartPsiElementPointer<PsiLiteralExpression> literalPointer,
             @NotNull List<String> parameterNames
     ) {
+        boolean generate(@NotNull Project project) {
+            SqlToyMapKitParamDialog dialog = new SqlToyMapKitParamDialog(project, parameterNames);
+            if (!dialog.showAndGet()) {
+                // 用户取消不是失败，避免预览入口弹出「无法生成」提示。
+                return true;
+            }
+            List<String> selected = dialog.getSelectedParameterNames();
+            if (selected.isEmpty() || project.isDisposed()) {
+                return false;
+            }
+
+            boolean[] inserted = {false};
+            WriteCommandAction.runWriteCommandAction(project, "SqlToy MapKit", null, () -> {
+                PsiLiteralExpression literal = literalPointer.getElement();
+                if (literal != null && literal.isValid()) {
+                    inserted[0] = insertMapKit(project, new Context(literal, parameterNames), selected);
+                }
+            });
+            return inserted[0];
+        }
     }
 }

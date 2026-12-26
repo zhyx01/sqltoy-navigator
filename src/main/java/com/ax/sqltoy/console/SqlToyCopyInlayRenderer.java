@@ -8,6 +8,7 @@ import com.intellij.openapi.editor.markup.TextAttributes;
 import com.intellij.ui.JBColor;
 import com.intellij.util.IconUtil;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import javax.swing.Icon;
 import java.awt.AlphaComposite;
@@ -19,11 +20,11 @@ import java.awt.Rectangle;
 import java.awt.RenderingHints;
 
 /**
- * 在控制台 {@code /*对应sqlId: xxx} 行末尾绘制原生小型复制图标的内联元素渲染器。
+ * 在控制台 sqlId 行尾或 SQL 正文前绘制原生小型复制图标的内联元素渲染器。
  * <p>
  * 特点：
  * <ul>
- *     <li>直接持有该次执行报告对应的完整 SQL，确保复制入口与单次执行报告强绑定；</li>
+ *     <li>直接持有该次执行报告对应的 sqlId 或完整 SQL，确保复制入口与单次执行报告强绑定；</li>
  *     <li>使用 IntelliJ Platform 原生复制图标 {@link AllIcons.Actions#Copy}，自动适配暗色与亮色主题；</li>
  *     <li>只绘制紧凑图标（无文字），默认低调半透明，悬停时呈现柔和圆角高亮反馈；</li>
  *     <li>不修改控制台原始文档文本，不影响日志颜色、字体与原有超链接。</li>
@@ -33,11 +34,6 @@ import java.awt.RenderingHints;
  * @date 2026-12-11
  */
 final class SqlToyCopyInlayRenderer implements EditorCustomElementRenderer {
-
-    /**
-     * 鼠标悬停在复制图标上时显示的 Tooltip 文案。
-     */
-    static final String TOOLTIP_TEXT = "复制完整 SQL 到剪贴板";
 
     /**
      * 图标与行尾 sqlId 文本之间的水平间距（像素）。
@@ -78,7 +74,7 @@ final class SqlToyCopyInlayRenderer implements EditorCustomElementRenderer {
     );
 
     private final String sqlId;
-    private final String sql;
+    private final @Nullable String sql;
     private boolean hovered;
 
     /**
@@ -88,14 +84,32 @@ final class SqlToyCopyInlayRenderer implements EditorCustomElementRenderer {
     private Icon cachedIcon;
 
     /**
-     * 为单次 SqlToy 执行报告创建行尾复制图标渲染器。
+     * 为单次 SqlToy 执行报告创建复制图标渲染器。
      *
      * @param sqlId 对应的 sqlId
-     * @param sql   该次执行提取出的完整 SQL
+     * @param sql   该次执行提取出的完整 SQL；为 {@code null} 时表示复制纯 sqlId
      */
-    SqlToyCopyInlayRenderer(@NotNull String sqlId, @NotNull String sql) {
+    SqlToyCopyInlayRenderer(@NotNull String sqlId, @Nullable String sql) {
         this.sqlId = sqlId;
         this.sql = sql;
+    }
+
+    /**
+     * 返回点击该图标时写入剪贴板的文本（纯 sqlId 或完整 SQL）。
+     *
+     * @return 待复制文本
+     */
+    @NotNull String copyText() {
+        return sql == null ? sqlId : sql;
+    }
+
+    /**
+     * 返回提示文案中使用的内容标签。
+     *
+     * @return {@code "sqlId"} 或 {@code "完整 SQL"}
+     */
+    @NotNull String label() {
+        return sql == null ? "sqlId" : "完整 SQL";
     }
 
     /**
@@ -105,15 +119,6 @@ final class SqlToyCopyInlayRenderer implements EditorCustomElementRenderer {
      */
     @NotNull String getSqlId() {
         return sqlId;
-    }
-
-    /**
-     * 返回该次执行报告对应的完整 SQL。
-     *
-     * @return 完整 SQL 文本
-     */
-    @NotNull String getSql() {
-        return sql;
     }
 
     /**
