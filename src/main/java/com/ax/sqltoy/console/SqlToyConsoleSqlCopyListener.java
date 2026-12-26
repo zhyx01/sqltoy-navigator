@@ -4,6 +4,7 @@ import com.intellij.codeInsight.hint.HintManager;
 import com.intellij.codeInsight.hint.HintUtil;
 import com.intellij.ide.IdeTooltip;
 import com.intellij.ide.IdeTooltipManager;
+import com.intellij.openapi.Disposable;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
@@ -89,14 +90,14 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
         Editor editor = event.getEditor();
         ConsoleSqlCopyController controller = controllers.remove(editor);
         if (controller != null) {
-            controller.dispose();
+            Disposer.dispose(controller);
         }
     }
 
     /**
      * 单个控制台编辑器实例对应的日志解析、行尾图标管理与鼠标交互控制器。
      */
-    private static final class ConsoleSqlCopyController {
+    private static final class ConsoleSqlCopyController implements Disposable {
 
         private static final Object CURSOR_REQUESTER = new Object();
 
@@ -167,7 +168,7 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
         }
 
         private void install() {
-            document.addDocumentListener(documentListener);
+            document.addDocumentListener(documentListener, this);
             editor.addEditorMouseListener(mouseListener);
             editor.addEditorMouseMotionListener(mouseMotionListener);
             editor.getScrollingModel().addVisibleAreaListener(visibleAreaListener);
@@ -178,13 +179,13 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
             }
         }
 
-        private void dispose() {
+        @Override
+        public void dispose() {
             if (disposed) {
                 return;
             }
             disposed = true;
 
-            document.removeDocumentListener(documentListener);
             editor.removeEditorMouseListener(mouseListener);
             editor.removeEditorMouseMotionListener(mouseMotionListener);
             editor.getScrollingModel().removeVisibleAreaListener(visibleAreaListener);

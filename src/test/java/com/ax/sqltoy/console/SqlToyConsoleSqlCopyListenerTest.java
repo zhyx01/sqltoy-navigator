@@ -111,6 +111,39 @@ public class SqlToyConsoleSqlCopyListenerTest extends BasePlatformTestCase {
         }
     }
 
+    public void testReleasingOneConsoleKeepsOtherConsoleOnSameDocumentActive() {
+        EditorFactory editorFactory = EditorFactory.getInstance();
+        Document document = editorFactory.createDocument("");
+        Editor remaining = editorFactory.createViewer(document, getProject(), EditorKind.CONSOLE);
+        try {
+            Editor first = editorFactory.createViewer(document, getProject(), EditorKind.CONSOLE);
+            try {
+                appendText(document, String.join("\n",
+                        "/*对应sqlId: shared_query",
+                        "SELECT 1 FROM DUAL",
+                        "/*----------------完成执行报告输出----------------*/\n"
+                ));
+                assertEquals(1, getAllCopyInlays(first).size());
+                assertEquals(1, getAllCopyInlays(remaining).size());
+            } finally {
+                editorFactory.releaseEditor(first);
+            }
+
+            appendText(document, String.join("\n",
+                    "/*对应sqlId: after_release",
+                    "SELECT 2 FROM DUAL",
+                    "/*----------------完成执行报告输出----------------*/\n"
+            ));
+            List<Inlay<?>> inlays = getAllCopyInlays(remaining);
+            assertEquals(2, inlays.size());
+            SqlToyCopyInlayRenderer renderer = (SqlToyCopyInlayRenderer) inlays.get(1).getRenderer();
+            assertEquals("after_release", renderer.getSqlId());
+            assertEquals("SELECT 2 FROM DUAL", renderer.getSql());
+        } finally {
+            editorFactory.releaseEditor(remaining);
+        }
+    }
+
     public void testMainEditorIsUnaffected() {
         EditorFactory editorFactory = EditorFactory.getInstance();
         Document document = editorFactory.createDocument("");

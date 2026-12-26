@@ -2,20 +2,20 @@ package com.ax.sqltoy;
 
 import com.intellij.codeInsight.highlighting.TooltipLinkHandler;
 import com.intellij.codeInsight.hint.HintManager;
+import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
-import com.intellij.psi.SmartPointerManager;
-import com.intellij.psi.SmartPsiElementPointer;
 import com.intellij.ui.JBColor;
+import com.intellij.util.concurrency.AppExecutorUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import javax.imageio.ImageIO;
-import javax.swing.SwingUtilities;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -29,6 +29,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 /**
  * 处理 SQL 预览悬浮提示中的「生成 MapKit」链接。
@@ -93,50 +94,46 @@ public final class SqlToyGenerateMapKitTooltipLinkHandler extends TooltipLinkHan
         }
 
         Project project = editor.getProject();
-        if (Objects.isNull(project) || project.isDisposed()) {
+        if (Objects.isNull(project) || project.isDisposed() || editor.isDisposed()) {
             return false;
         }
 
-        SmartPsiElementPointer<PsiElement> pointer = ReadAction.compute(() -> {
-            PsiDocumentManager documentManager = PsiDocumentManager.getInstance(project);
-            documentManager.commitDocument(editor.getDocument());
-            PsiFile psiFile = documentManager.getPsiFile(editor.getDocument());
-            if (Objects.isNull(psiFile)) {
-                return null;
-            }
-
-            int offset = parsed.literalOffset();
-            if (offset < 0 || offset >= editor.getDocument().getTextLength()) {
-                return null;
-            }
-
-            PsiElement element = psiFile.findElementAt(offset);
-            if (Objects.isNull(element)) {
-                return null;
-            }
-            return SmartPointerManager.getInstance(project).createSmartPsiElementPointer(element);
-        });
-
-        if (Objects.isNull(pointer)) {
-            showHint(editor, "无法定位 sqlId");
+        Document document = editor.getDocument();
+        if (parsed.literalOffset() >= document.getTextLength()) {
+            HintManager.getInstance().showInformationHint(editor, "无法定位 sqlId");
             return true;
         }
 
-        // handleLink 返回后 tooltip 会关闭；延后一拍再弹对话框，避免焦点被回收。
-        SwingUtilities.invokeLater(() -> {
-            if (editor.isDisposed() || project.isDisposed()) {
-                return;
+        // 索引查询只在后台读操作中执行。文档一旦变化，链接中的偏移量就不能再用。
+        long stamp = document.getModificationStamp();
+        BooleanSupplier expired = () -> project.isDisposed() || editor.isDisposed()
+                || document.getModificationStamp() != stamp;
+        ReadAction.nonBlocking(() -> {
+            PsiFile file = PsiDocumentManager.getInstance(project).getPsiFile(document);
+            PsiElement element = file == null ? null : file.findElementAt(parsed.literalOffset());
+            if (element == null) {
+                return null;
             }
-            PsiElement element = ReadAction.compute(pointer::getElement);
-            if (Objects.isNull(element)) {
-                showHint(editor, "无法定位 sqlId");
-                return;
+            var context = SqlToyGenerateMapKitIntention.resolveContext(element);
+            if (context == null || !parsed.sqlId().equals(context.literal().getValue())) {
+                return null;
             }
-            boolean generated = SqlToyGenerateMapKitIntention.generateFromElement(project, element);
-            if (!generated) {
-                showHint(editor, "当前 sqlId 无法生成 MapKit（SQL 需含命名参数，且位于方法体内可插入语句处）");
-            }
-        });
+            return context.prepare();
+        }).withDocumentsCommitted(project)
+                .inSmartMode(project)
+                .expireWith(project)
+                .expireWhen(expired)
+                .finishOnUiThread(ModalityState.defaultModalityState(), prepared -> {
+                    if (expired.getAsBoolean()) {
+                        return;
+                    }
+                    boolean generated = prepared != null && prepared.generate(project);
+                    if (!generated && !expired.getAsBoolean()) {
+                        HintManager.getInstance().showInformationHint(editor,
+                                "当前 sqlId 无法生成 MapKit（SQL 需含命名参数，且位于方法体内可插入语句处）");
+                    }
+                })
+                .submit(AppExecutorUtil.getAppExecutorService());
         return true;
     }
 
@@ -164,20 +161,6 @@ public final class SqlToyGenerateMapKitTooltipLinkHandler extends TooltipLinkHan
         } catch (IllegalArgumentException ex) {
             return null;
         }
-    }
-
-    /**
-     * 在编辑器中延迟弹出轻量提示信息。
-     *
-     * @param editor  当前编辑器
-     * @param message 提示文案
-     */
-    private static void showHint(@NotNull Editor editor, @NotNull String message) {
-        SwingUtilities.invokeLater(() -> {
-            if (!editor.isDisposed()) {
-                HintManager.getInstance().showInformationHint(editor, message);
-            }
-        });
     }
 
     /**
