@@ -1,5 +1,7 @@
 package com.ax.sqltoy.console;
 
+import com.intellij.execution.filters.OpenFileHyperlinkInfo;
+import com.intellij.execution.impl.EditorHyperlinkSupport;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
@@ -275,6 +277,60 @@ public class SqlToyConsoleSqlCopyListenerTest extends BasePlatformTestCase {
         }
     }
 
+    public void testSqlIconTakesPrecedenceOverConsoleHyperlinkAtSameOffset() {
+        EditorFactory factory = EditorFactory.getInstance();
+        Document document = factory.createDocument("");
+        Editor editor = factory.createViewer(document, getProject(), EditorKind.CONSOLE);
+        try {
+            String report = "/*|对应sqlId: recent_count\n"
+                    + "/*|     模拟入参后sql:/* id=recent_count */ SELECT 1\n"
+                    + "/*|----------------完成执行报告输出----------------*/\n";
+            appendText(document, report);
+            Inlay<?> sql = assertOneElement(getSqlInlays(editor));
+            var source = myFixture.addFileToProject("demo/Query.java", "package demo;\nclass Query {}\n").getVirtualFile();
+            var files = FileEditorManager.getInstance(getProject());
+            EditorHyperlinkSupport.get(editor).createHyperlink(sql.getOffset(), sql.getOffset() + 6,
+                    null, new OpenFileHyperlinkInfo(getProject(), source, 1));
+
+            clickCopy(editor, assertOneElement(editor.getInlayModel().getAfterLineEndElementsForLogicalLine(0)),
+                    "recent_count");
+            clickCopy(editor, sql, "SELECT 1");
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+            assertFalse(files.isFileOpen(source));
+
+            Point text = editor.offsetToXY(sql.getOffset() + 2);
+            click(editor, text.x, text.y + editor.getLineHeight() / 2);
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
+            assertTrue(files.isFileOpen(source));
+            assertEquals("SELECT 1", CopyPasteManager.getInstance().getContents(DataFlavor.stringFlavor));
+        } finally {
+            factory.releaseEditor(editor);
+        }
+    }
+
+    public void testReleaseOutsidePressedIconDoesNotCopy() {
+        EditorFactory factory = EditorFactory.getInstance();
+        Document document = factory.createDocument("");
+        Editor editor = factory.createViewer(document, getProject(), EditorKind.CONSOLE);
+        try {
+            appendText(document, "/*|对应sqlId: sample\n/*|     模拟入参后sql:SELECT 2\n"
+                    + "/*|----------------完成执行报告输出----------------*/\n");
+            var id = assertOneElement(editor.getInlayModel().getAfterLineEndElementsForLogicalLine(0));
+            clickCopy(editor, id, "sample");
+            var sql = assertOneElement(getSqlInlays(editor));
+            Rectangle bounds = sql.getBounds();
+            assertNotNull(bounds);
+            int x = bounds.x + bounds.width / 2;
+            int y = bounds.y + bounds.height / 2;
+            dispatchMouse(editor, MouseEvent.MOUSE_PRESSED, x, y);
+            dispatchMouse(editor, MouseEvent.MOUSE_RELEASED, x + bounds.width, y);
+            assertEquals("sample", CopyPasteManager.getInstance().getContents(DataFlavor.stringFlavor));
+            clickCopy(editor, sql, "SELECT 2");
+        } finally {
+            factory.releaseEditor(editor);
+        }
+    }
+
     public void testIncompleteSqlReportKeepsOnlyIdCopyUntilCompleted() {
         EditorFactory factory = EditorFactory.getInstance();
         Document document = factory.createDocument("");
@@ -303,13 +359,15 @@ public class SqlToyConsoleSqlCopyListenerTest extends BasePlatformTestCase {
     }
 
     private void click(Editor editor, int x, int y) {
+        dispatchMouse(editor, MouseEvent.MOUSE_PRESSED, x, y);
+        dispatchMouse(editor, MouseEvent.MOUSE_RELEASED, x, y);
+    }
+
+    private void dispatchMouse(Editor editor, int type, int x, int y) {
         var component = editor.getContentComponent();
-        // IDEA 由按下和释放事件合成 EditorMouseListener.mouseClicked。
-        for (int type : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED}) {
-            component.dispatchEvent(new MouseEvent(component, type, System.currentTimeMillis(),
-                    type == MouseEvent.MOUSE_PRESSED ? MouseEvent.BUTTON1_DOWN_MASK : 0,
-                    x, y, 1, false, MouseEvent.BUTTON1));
-        }
+        component.dispatchEvent(new MouseEvent(component, type, System.currentTimeMillis(),
+                type == MouseEvent.MOUSE_PRESSED ? MouseEvent.BUTTON1_DOWN_MASK : 0,
+                x, y, 1, false, MouseEvent.BUTTON1));
     }
 
     private void appendText(Document document, String text) {

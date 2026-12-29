@@ -1,6 +1,6 @@
 # SqlToy Navigator
 
-SqlToy Navigator（当前版本 `1.1.4`）是一款面向 SqlToy ORM 项目的 IntelliJ IDEA 插件，用于在 Java 代码里的 SqlToy `sqlId`、XML 中的 `<sql id="...">` 定义以及 `@include("sqlId")` 引用之间快速跳转与校验，并增强 XML 中 SQL 片段的编辑、悬浮高亮预览、sqlId 选取补全、MapKit 参数生成以及 IDEA 控制台中的 `sqlId` 复制与完整 SQL 一键复制体验。
+SqlToy Navigator（当前版本 `1.1.5`）是一款面向 SqlToy ORM 项目的 IntelliJ IDEA 插件，用于在 Java 代码里的 SqlToy `sqlId`、XML 中的 `<sql id="...">` 定义以及 `@include("sqlId")` 引用之间快速跳转与校验，并增强 XML 中 SQL 片段的编辑、悬浮高亮预览、sqlId 选取补全、MapKit 参数生成以及 IDEA 控制台中的 `sqlId` 复制与完整 SQL 一键复制体验。
 
 ## 核心功能
 
@@ -262,31 +262,31 @@ src/main/resources/
 ./gradlew buildPlugin
 ```
 
-## 安装与升级（v1.1.4）
+## 安装与升级（v1.1.5）
 
 构建产物位于：
 
 ```text
-build/distributions/sqltoy-navigator-1.1.4.zip
+build/distributions/sqltoy-navigator-1.1.5.zip
 ```
 
 在 IntelliJ IDEA 中安装或从旧版本（如 `1.1.3`）升级：
 
 1. 打开 `Settings -> Plugins`（macOS：`Settings / Preferences -> Plugins`）。
 2. 点击右上角齿轮图标（Gear Icon）-> 选择 `Install Plugin from Disk...`。
-3. 选择 `build/distributions/sqltoy-navigator-1.1.4.zip` 并确认。
+3. 选择 `build/distributions/sqltoy-navigator-1.1.5.zip` 并确认。
 4. 按提示重启 IntelliJ IDEA 完成安装或覆盖升级（原配置与 Inspections 级别保持兼容）。
 
 ## 发布流程
 
-仓库根目录提供发布脚本 `release.sh`（macOS/Linux）与 `release.bat`（Windows），用于在工作区干净且 `origin/develop` 已合入最新改动后，自动合并至 `master`、创建 `v1.1.4` Tag 及 `release/v1.1.4` 分支：
+仓库根目录提供发布脚本 `release.sh`（macOS/Linux）与 `release.bat`（Windows），用于在工作区干净且 `origin/develop` 已合入最新改动后，自动合并至 `master`、创建 `v1.1.5` Tag 及 `release/v1.1.5` 分支：
 
 ```bash
 # Windows
-release.bat 1.1.4
+release.bat 1.1.5
 
 # macOS / Linux
-sh release.sh 1.1.4
+sh release.sh 1.1.5
 ```
 
 ## 后续扩展

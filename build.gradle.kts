@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.ax.sqltoy"
-version = "1.1.4"
+version = "1.1.5"
 
 dependencies {
     intellijPlatform {
@@ -37,14 +37,10 @@ intellijPlatform {
         }
 
         changeNotes = """
-            <b>1.1.4</b>
+            <b>1.1.5</b>
             <ul>
-                <li>支持 MySQL（<code>mysql_</code> 前缀）方言。</li>
-                <li>控制台分离 sqlId 与完整 SQL 一键复制。</li>
-                <li>替换过时的 IntelliJ Platform API。</li>
-                <li>Added MySQL (<code>mysql_</code> prefix) dialect.</li>
-                <li>Split console copy actions into two icons.</li>
-                <li>Replaced deprecated IntelliJ Platform APIs.</li>
+                <li>修复点击控制台 SQL 复制图标时误触发链接跳转、未复制完整 SQL 的问题。</li>
+                <li>Fixed console SQL copy clicks opening a link instead of copying the full SQL.</li>
             </ul>
         """.trimIndent()
     }

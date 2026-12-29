@@ -17,6 +17,7 @@ import com.intellij.openapi.editor.event.DocumentListener;
 import com.intellij.openapi.editor.event.EditorFactoryEvent;
 import com.intellij.openapi.editor.event.EditorFactoryListener;
 import com.intellij.openapi.editor.event.EditorMouseEvent;
+import com.intellij.openapi.editor.event.EditorMouseEventArea;
 import com.intellij.openapi.editor.event.EditorMouseListener;
 import com.intellij.openapi.editor.event.EditorMouseMotionListener;
 import com.intellij.openapi.editor.event.VisibleAreaEvent;
@@ -119,6 +120,7 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
         private boolean skipLeadingNewline = false;
 
         private @Nullable Inlay<SqlToyCopyInlayRenderer> hoveredInlay;
+        private @Nullable Inlay<SqlToyCopyInlayRenderer> pressedInlay;
         private @Nullable IdeTooltip activeTooltip;
         private boolean disposed = false;
 
@@ -140,8 +142,13 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
             };
             this.mouseListener = new EditorMouseListener() {
                 @Override
-                public void mouseClicked(@NotNull EditorMouseEvent event) {
-                    onMouseClicked(event);
+                public void mousePressed(@NotNull EditorMouseEvent event) {
+                    onMousePressed(event);
+                }
+
+                @Override
+                public void mouseReleased(@NotNull EditorMouseEvent event) {
+                    onMouseReleased(event);
                 }
 
                 @Override
@@ -350,12 +357,13 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
             showHoverTooltip(hitInlay);
         }
 
-        private void onMouseClicked(@NotNull EditorMouseEvent event) {
+        private void onMousePressed(@NotNull EditorMouseEvent event) {
+            pressedInlay = null;
             if (disposed || editor.isDisposed()) {
                 return;
             }
             MouseEvent mouseEvent = event.getMouseEvent();
-            if (!SwingUtilities.isLeftMouseButton(mouseEvent) || mouseEvent.getClickCount() != 1) {
+            if (!SwingUtilities.isLeftMouseButton(mouseEvent) || mouseEvent.isPopupTrigger()) {
                 return;
             }
 
@@ -364,9 +372,26 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
                 return;
             }
 
-            // 消费图标点击事件，避免干扰同行其他文本选择或超链接行为
+            pressedInlay = hitInlay;
             event.consume();
             hideTooltip();
+        }
+
+        private void onMouseReleased(@NotNull EditorMouseEvent event) {
+            MouseEvent mouseEvent = event.getMouseEvent();
+            if (pressedInlay == null || !SwingUtilities.isLeftMouseButton(mouseEvent)) {
+                return;
+            }
+
+            // 控制台超链接会在松开时按正文偏移跳转，等到 mouseClicked 再消费已经太晚。
+            Inlay<SqlToyCopyInlayRenderer> hitInlay = pressedInlay;
+            pressedInlay = null;
+            event.consume();
+            if (disposed || editor.isDisposed() || !hitInlay.isValid()
+                    || mouseEvent.isPopupTrigger() || mouseEvent.getClickCount() != 1
+                    || findCopyInlay(event) != hitInlay) {
+                return;
+            }
 
             SqlToyCopyInlayRenderer renderer = hitInlay.getRenderer();
             try {
@@ -443,6 +468,7 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
         }
 
         private void resetState() {
+            pressedInlay = null;
             clearHoverState();
             tracker.clear();
             for (Inlay<SqlToyCopyInlayRenderer> inlay : mountedInlays) {
@@ -467,6 +493,9 @@ public final class SqlToyConsoleSqlCopyListener implements EditorFactoryListener
 
         @SuppressWarnings("unchecked")
         private @Nullable Inlay<SqlToyCopyInlayRenderer> findCopyInlay(@NotNull EditorMouseEvent event) {
+            if (event.getArea() != EditorMouseEventArea.EDITING_AREA) {
+                return null;
+            }
             Inlay<?> inlay = event.getInlay();
             if (inlay == null) {
                 inlay = editor.getInlayModel().getElementAt(event.getMouseEvent().getPoint());
